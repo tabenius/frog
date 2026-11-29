@@ -111,6 +111,7 @@ shorthand. A repo is always addressed under `frog repo …`.
 - `frog box peers` — list registered peer boxes
 - `frog whereis REPO_KEY` — resolve a logical repo key to paths on configured boxes
 - `frog config path fish`
+- `frog authority status|push|pull|sync --once|--loop` — per-instance Dash authority observations (opt-in; see [docs/AUTHORITY.md](docs/AUTHORITY.md))
 - `frog completion bash` / `frog completion fish`
 - `frog mcp tools` / `frog mcp serve`
 
@@ -207,3 +208,4 @@ suite (`python3 -m unittest discover -s tests`).
 - [docs/FEDERATION.md](docs/FEDERATION.md) — multi-box model: box identity, join, whereis, cross-box locks
 - [docs/MCP.md](docs/MCP.md) — using frog as an MCP server for agents
 - [docs/DEPLOY.md](docs/DEPLOY.md) — install, the DB, schema-skew guard, backups, repo move
+- [docs/AUTHORITY.md](docs/AUTHORITY.md) — opt-in per-instance Dash authority sync, credentials, fallback and conflicts

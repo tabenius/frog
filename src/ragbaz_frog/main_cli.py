@@ -1718,7 +1718,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(
         dest="command",
         required=True,
-        metavar="{db,new,agent,doctor,board,tui,whereis,setup,provider,gh,import,export,hook,agent-instructions,snapshot,ps,completion,status,log,config,mcp,repo,unit,task,lock,file,sync,gateway}",
+        metavar="{db,new,agent,doctor,board,tui,whereis,setup,provider,gh,import,export,hook,agent-instructions,snapshot,ps,completion,status,log,config,mcp,repo,unit,task,lock,file,sync,authority,gateway}",
     )
 
     db_cmd = sub.add_parser(
@@ -1958,6 +1958,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_sync_ops(sync_cmd.add_subparsers(
         dest="sync_command", required=True))
+
+    authority_cmd = sub.add_parser(
+        "authority",
+        help="Federated Dash authority observations for this Frog instance",
+        description=(
+            "Per-instance authority sync. Frog remains the write authority; "
+            "Dash stores bounded read-only observations. Disabled unless an "
+            "authority config or FROG_AUTHORITY_* override is present."
+        ),
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
+    authority_sub = authority_cmd.add_subparsers(dest="authority_command", required=True)
+    for name, summary in (
+        ("status", "Show authority mode and last observed snapshot without state"),
+        ("push", "Push the local model projection with a conditional base revision"),
+        ("pull", "Read and render the latest Dash projection (or explicit local fallback)"),
+        ("sync", "Pull, reconcile and push the local projection (--once or --loop)"),
+    ):
+        child = authority_sub.add_parser(name, help=summary, description=summary)
+        child.add_argument(
+            "--authority-config", dest="authority_file",
+            help="Override ~/.config/frog/authority.json (no credential is read from it)",
+        )
+    sync_flags = authority_sub.choices["sync"].add_mutually_exclusive_group()
+    sync_flags.add_argument(
+        "--once", dest="authority_once", action="store_true",
+        help="Run one sync cycle (default)",
+    )
+    sync_flags.add_argument(
+        "--loop", dest="authority_loop", action="store_true",
+        help="Repeat at interval_seconds until interrupted or a hard refusal",
+    )
 
     gateway.add_subcommands(sub)
 
@@ -2349,6 +2381,82 @@ def _run_repo_action(conn, repo_ref: str | None, action: str, args) -> dict:
     return store.repo_run(conn, repo_ref, run_action, use_cache=use_cache, only_targets=only)
 
 
+def _render_authority_status(payload: dict) -> int:
+    config = payload.get("config") or {}
+    print(f"{_color('mode', 'muted')}: {_color(config.get('mode') or '-', 'claim')}")
+    print(f"{_color('workspace', 'muted')}: {_color(config.get('workspace') or '-', 'meta')}")
+    print(f"{_color('url', 'muted')}: {_path_text(config.get('url') or '-')}")
+    print(f"{_color('token', 'muted')}: {_status_text('configured' if config.get('token_configured') else 'not configured')}")
+    print(f"{_color('fallback_local', 'muted')}: {_status_text(str(bool(config.get('fallback_local'))).lower())}")
+    print(f"{_color('interval_seconds', 'muted')}: {config.get('interval_seconds') or '-'}")
+    print(f"{_color('source', 'muted')}: {_status_text(payload.get('source') or '-')}")
+    print(f"{_color('found', 'muted')}: {_status_text(str(bool(payload.get('found'))).lower())}")
+    for key in ("revision", "digest", "observed_at", "origin"):
+        if payload.get(key) is not None:
+            print(f"{_color(key, 'muted')}: {payload[key]}")
+    return 0
+
+
+def _render_authority_pull(payload: dict) -> int:
+    if not payload.get("found") or not payload.get("state"):
+        print(_color("no federated snapshot", "muted"))
+        return 0
+    print(_board_frame(payload["board"], color=_use_color()))
+    print(f"{_color('source', 'muted')}: {_status_text(payload.get('source') or '-')}"
+          f"  {_color('revision', 'muted')}: {payload.get('revision')}"
+          f"  {_color('digest', 'muted')}: {payload.get('digest')}")
+    return 0
+
+
+def _dispatch_authority(args) -> int:
+    from . import authority as authority_mod
+
+    config = authority_mod.load_config(
+        config_path=args.config,
+        authority_file=getattr(args, "authority_file", None),
+    )
+    command = args.authority_command
+    try:
+        if command == "status":
+            result = authority_mod.status(config)
+        elif command == "push":
+            result = authority_mod.push(config)
+        elif command == "pull":
+            result = authority_mod.pull(config)
+        elif command == "sync" and getattr(args, "authority_loop", False):
+            def report(payload: dict, cycle: int) -> None:
+                if args.json:
+                    return
+                state = "ok" if payload.get("ok") else (payload.get("code") or "error")
+                print(f"{_color('authority', 'muted')} cycle {cycle}: {_status_text(state)}")
+
+            result = authority_mod.sync_loop(config, on_result=report)
+            last = result.get("last") or {}
+            if last.get("ok") is False:
+                result = dict(result, ok=False, error=last.get("error") or "sync failed",
+                              code=last.get("code") or "sync_failed")
+        elif command == "sync":
+            result = authority_mod.sync_once(config)
+        else:
+            result = {"ok": False, "error": f"unknown authority command: {command}",
+                      "code": "invalid_request"}
+    except authority_mod.AuthorityError as error:
+        return _emit(authority_mod.error_payload(error, config), args.json)
+    except (ValueError, OSError, RuntimeError) as error:
+        return _emit({
+            "ok": False, "error": authority_mod._redact(error),
+            "code": "local_backend_error", "config": authority_mod.public_config(config),
+        }, args.json)
+
+    if args.json:
+        return _emit(result, True)
+    if command == "status" and result.get("ok"):
+        return _render_authority_status(result)
+    if command == "pull" and result.get("ok"):
+        return _render_authority_pull(result)
+    return _emit(result, False)
+
+
 _GLOBAL_FLAGS_PASSTHROUGH = ("--json", "--no-color", "--no-pager", "--model-client", "--legacy-storage", "--no-model-client")
 _GLOBAL_FLAGS_WITH_VALUE = ("--config", "--db", "--workspace", "--model-url", "--model-workspace", "--model-token-file")
 
@@ -2413,6 +2521,8 @@ def main(argv: list[str] | None = None) -> int:
     _PAGER_ENABLED = "--no-pager" not in argv
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "authority":
+        return _dispatch_authority(args)
     if args.command == 'serve':
         if args.json and args.clf:
             parser.error('--json and --clf are mutually exclusive')
