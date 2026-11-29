@@ -2,7 +2,7 @@ from __future__ import annotations
 
 TOP_LEVEL = (
     "db new agent box doctor board tui whereis setup provider gh import export hook "
-    "agent-instructions completion ps snapshot status log config mcp serve repo unit task lock file sync"
+    "agent-instructions completion ps snapshot status log config mcp serve repo unit task lock file sync authority"
 )
 
 
@@ -84,6 +84,7 @@ def completion_script(
       fi
       ;;
     provider) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=( $(compgen -W "pull outbox sync" -- "$cur") ) ;;
+    authority) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=( $(compgen -W "status push pull sync" -- "$cur") ) ;;
     hook) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=( $(compgen -W "add list remove dispatch digest" -- "$cur") ) ;;
     box) [[ $COMP_CWORD -eq 2 ]] && COMPREPLY=( $(compgen -W "whoami peers join" -- "$cur") ) ;;
     log) COMPREPLY=( $(compgen -W "why blame --follow --limit --repo --all -f" -- "$cur") ) ;;
@@ -120,6 +121,7 @@ complete -c frog -n '__fish_seen_subcommand_from file; and __fish_seen_subcomman
 complete -c frog -n '__fish_seen_subcommand_from file; and __fish_seen_subcommand_from info' -F
 complete -c frog -n '__fish_seen_subcommand_from file; and __fish_seen_subcommand_from upsert' -F
 complete -c frog -n '__fish_seen_subcommand_from provider' -a 'pull outbox sync'
+complete -c frog -n '__fish_seen_subcommand_from authority' -a 'status push pull sync'
 complete -c frog -n '__fish_seen_subcommand_from hook' -a 'add list remove dispatch digest'
 complete -c frog -n '__fish_seen_subcommand_from box' -a 'whoami peers join'
 complete -c frog -n '__fish_seen_subcommand_from log' -a 'why blame --follow --limit --repo --all -f'
