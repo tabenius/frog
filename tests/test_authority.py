@@ -447,6 +447,20 @@ class AuthorityContract(unittest.TestCase):
         self.assertEqual(pushes[-1]["base_revision"], 5)
         self.assertEqual(self.fixture.stored_revision, 7)
 
+    def test_revision_only_difference_is_unchanged(self):
+        config = self.config()
+        client = self.client()
+        self.fixture.remote = state(revision=5, title="same")
+        self.fixture.stored_revision = 5
+        local = state(revision=4, title="same")
+        for card in local["cards"]:
+            card["revision"] = 5
+        result = authority.sync_once(config, client=client, local_state_fn=lambda _: local)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["unchanged"])
+        self.assertFalse(result["pushed"])
+        self.assertEqual(len([r for r in self.fixture.requests if r["method"] == "POST"]), 0)
+
     def test_equal_revision_with_newer_local_observation_pushes(self):
         config = self.config()
         client = self.client()

@@ -1047,7 +1047,12 @@ def push(config: dict, *, state: dict | None = None, client=None, cache=None,
         floor = max(int(entry.get("last_local_revision") or 0),
                     int(entry.get("revision") or 0))
         if canonical_digest(_wire_state(state)) != entry.get("digest"):
-            if state["revision"] <= floor:
+            # Dash may already carry this exact content at a higher envelope
+            # revision. Adopt that revision instead of inventing another push.
+            aligned = dict(_wire_state(state), revision=floor)
+            if canonical_digest(aligned) == entry.get("digest"):
+                state = validate_state(dict(state, revision=floor))
+            elif state["revision"] <= floor:
                 state = validate_state(dict(state, revision=floor + 1))
         elif state["revision"] < floor:
             state = validate_state(dict(state, revision=floor))
@@ -1109,8 +1114,15 @@ def sync_once(config: dict, *, client=None, cache=None, local_state_fn=None) -> 
                         synced=True)
         raise
     remote_revision = int(observed.get("revision") or 0) if observed.get("found") else 0
-    if observed.get("found") and observed.get("digest") == digest:
-        return dict(observed, pushed=False, unchanged=True, synced=True)
+    if observed.get("found"):
+        if observed.get("digest") == digest:
+            return dict(observed, pushed=False, unchanged=True, synced=True)
+        # Our envelope revision is derived from the cached base; Dash may lead
+        # by one revision for the same content. Compare content at the remote
+        # revision before treating that as a genuine divergence.
+        aligned = dict(_wire_state(state), revision=remote_revision)
+        if canonical_digest(aligned) == observed.get("digest"):
+            return dict(observed, pushed=False, unchanged=True, synced=True)
     remote_observed = _parse_time(observed.get("observed_at"))
     local_observed = _parse_time(state.get("observed_at"))
     local_is_newer = (local_observed is not None
