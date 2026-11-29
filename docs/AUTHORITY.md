@@ -98,11 +98,15 @@ permission, schema, digest and conflict failures **never** fall back.
 
 A push builds the projection from the local model authority and sends the
 cache's last observed `base_revision` (0 for the first push). On success the
-cache records the returned revision/digest. If Dash answers `409 stale_base`,
-the engine pulls the newer snapshot, caches it and refuses the push when the
-remote revision is at least the local one. It retries once with a fresh base
-only when the local revision is genuinely newer. There is no deletion
-propagation and no silent overwrite.
+cache records the returned revision/digest. The projection revision is derived
+from the cached envelope revision, not only from the highest card revision: a
+new card starts at revision 0, so a changed observation at the same card
+revision gets a fresh envelope revision. Content that already matches Dash at a
+higher envelope revision is treated as unchanged, not pushed again. If Dash
+answers `409 stale_base`, the engine pulls the newer snapshot, caches it and
+refuses the push when the remote observation is newer or equally fresh. It
+retries once with a fresh base only when the local observation is genuinely
+newer. There is no deletion propagation and no silent overwrite.
 
 ## Boundaries and deviations
 
