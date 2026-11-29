@@ -464,6 +464,40 @@ def _wire_state(state: dict) -> dict:
     return {key: state[key] for key in WIRE_STATE_KEYS}
 
 
+def _align_observation(state: dict, entry: dict | None) -> dict:
+    """Keep the observation monotone across a switch to model-derived times."""
+    if not entry:
+        return state
+    earlier = _parse_time(entry.get("observed_at"))
+    current = _parse_time(state.get("observed_at"))
+    if earlier and current and current < earlier:
+        return validate_state(dict(state, observed_at=entry["observed_at"]))
+    return state
+
+
+def _stable_observed_at(state: dict) -> str | None:
+    """Newest underlying task/event timestamp, or None when there is none.
+
+    Using wall-clock time on every poll would change the digest of an otherwise
+    unchanged board and make the conditional loop look stale at the same
+    revision. The model's own timestamps are stable and advance only on real
+    changes.
+    """
+    candidates = []
+    for card in state.get("cards") or []:
+        if isinstance(card, dict):
+            candidates.extend([card.get("updated_at"), card.get("status_observed_at")])
+    for event in state.get("events") or []:
+        if isinstance(event, dict):
+            candidates.append(event.get("created_at"))
+    parsed = [(value, _parse_time(value)) for value in candidates]
+    valid = [(value, moment) for value, moment in parsed if moment is not None]
+    if not valid:
+        return None
+    _, latest = max(valid, key=lambda item: item[1])
+    return latest.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def default_local_state(config: dict) -> dict:
     """Build a projection from the local model authority, not from Dash."""
     from . import model_backend
@@ -491,6 +525,9 @@ def default_local_state(config: dict) -> dict:
         for index, row in enumerate(rows)
         if isinstance(row, dict)
     ]
+    observed = _stable_observed_at(state)
+    if observed:
+        state["observed_at"] = observed
     return _bounded_projection(state)
 
 
@@ -1008,10 +1045,7 @@ def push(config: dict, *, state: dict | None = None, client=None, cache=None,
         last_revision = int(entry.get("last_local_revision") or 0)
         if state["revision"] < last_revision:
             state = validate_state(dict(state, revision=last_revision))
-        earlier = _parse_time(entry.get("observed_at"))
-        current = _parse_time(state["observed_at"])
-        if earlier and current and current < earlier:
-            raise AuthorityError("invalid_state", "local observation is older than the last one")
+        state = _align_observation(state, entry)
     state = _wire_state(state)
     digest = canonical_digest(state)
     base = int((entry or {}).get("base_revision") or 0)
@@ -1059,6 +1093,7 @@ def sync_once(config: dict, *, client=None, cache=None, local_state_fn=None) -> 
         result = pull(config, client=client, cache=cache, local_state_fn=local_state_fn)
         return dict(result, pushed=False, synced=True)
     state = dict(_bounded_projection((local_state_fn or default_local_state)(config)))
+    state = _align_observation(state, _cache_for(config, cache).get())
     digest = canonical_digest(_wire_state(state))
     try:
         observed = pull(config, client=client, cache=cache, local_state_fn=local_state_fn)

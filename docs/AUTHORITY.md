@@ -14,6 +14,11 @@ pull responses. Bounds: 256 KiB per request/response, at most 200 cards, 200
 repositories and 50 events, plus the existing bounded-string/link limits used
 by Dash's `validFrog`. Unknown top-level fields and future schemas fail closed.
 
+`observed_at` comes from the newest underlying Frog task/event timestamp, not
+from wall-clock polling time, so an unchanged board is idempotent. On a
+transition from an older cached observation, the cached timestamp is retained
+once to keep the sequence monotone.
+
 ## Configuration
 
 Settings resolve in this order (later wins):

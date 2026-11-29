@@ -287,6 +287,22 @@ class AuthorityContract(unittest.TestCase):
             authority.load_config(authority_file=str(bad), environ=self.environ)
         self.assertEqual(caught.exception.code, "invalid_config")
 
+    def test_stable_observed_at_uses_underlying_timestamps(self):
+        projection = state()
+        projection["cards"][0]["updated_at"] = "2026-11-29T21:30:00Z"
+        projection["events"][0]["created_at"] = "2026-11-29T22:45:00Z"
+        self.assertEqual(authority._stable_observed_at(projection),
+                         "2026-11-29T22:45:00Z")
+        empty = {"cards": [{"updated_at": None}], "events": []}
+        self.assertIsNone(authority._stable_observed_at(empty))
+
+    def test_align_observation_keeps_monotone_time(self):
+        projection = state(observed="2026-11-29T21:00:00Z")
+        entry = {"observed_at": "2026-11-29T22:00:00Z"}
+        aligned = authority._align_observation(projection, entry)
+        self.assertEqual(aligned["observed_at"], entry["observed_at"])
+        self.assertEqual(projection["observed_at"], "2026-11-29T21:00:00Z")
+
     def test_token_file_permissions_and_no_environment_token(self):
         self.assertEqual(authority.read_token(self.token_path), TOKEN)
         self.assertEqual(stat.S_IMODE(os.stat(self.token_path).st_mode), 0o600)
