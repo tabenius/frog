@@ -19,14 +19,14 @@ by Dash's `validFrog`. Unknown top-level fields and future schemas fail closed.
 Settings resolve in this order (later wins):
 
 1. defaults: `mode=off`, `fallback_local=false`, `interval_seconds=30`,
-   `workspace=local`;
+   `workspace=local`, `instance_id=""`;
 2. an `authority:` section in the main Frog config (`--config` / `FROG_CONFIG`
    / `~/.config/frog/config.yaml`);
 3. the dedicated `~/.config/frog/authority.json` (override per command with
    `--authority-config`);
 4. `FROG_AUTHORITY_MODE`, `FROG_AUTHORITY_URL`,
-   `FROG_AUTHORITY_TOKEN_FILE`, `FROG_AUTHORITY_WORKSPACE` and
-   `FROG_AUTHORITY_FALLBACK_LOCAL`.
+   `FROG_AUTHORITY_TOKEN_FILE`, `FROG_AUTHORITY_WORKSPACE`,
+   `FROG_AUTHORITY_INSTANCE_ID` and `FROG_AUTHORITY_FALLBACK_LOCAL`.
 
 ```json
 {
@@ -34,13 +34,17 @@ Settings resolve in this order (later wins):
   "url": "https://dash.ragbaz.cc",
   "token_file": "/home/xyzzy/.config/frog/sysop-authority-token",
   "workspace": "local",
+  "instance_id": "934adeda-25ec-49cf-b9e2-9a4c7e83be6c",
   "fallback_local": false,
   "interval_seconds": 30
 }
 ```
 
-`mode` is `off` (default), `dash` or `local`. With no authority config the
-commands are inert or explicit no-ops; no existing command changes behaviour.
+`mode` is `off` (default), `dash` or `local`. `instance_id` is required in
+`dash` mode and must match the Dash instance bound to the credential; it is
+configured explicitly and is never inferred from Frog's box id. With no
+authority config the commands are inert or explicit no-ops; no existing command
+changes behaviour.
 `FROG_HOME` relocates the default config and state-cache directory. Only the
 token **file path** is configured: a raw credential in argv, a URL, a config
 file or an environment variable is never accepted.

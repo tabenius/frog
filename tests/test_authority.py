@@ -22,6 +22,7 @@ if str(SRC) not in sys.path:
 from ragbaz_frog import authority, main_cli
 
 TOKEN = "frg_testkey_0123456789abcdef0123456789abcdef"
+INSTANCE = "934adeda-25ec-49cf-b9e2-9a4c7e83be6c"
 OBSERVED = "2026-11-29T21:00:00Z"
 
 
@@ -52,7 +53,6 @@ def envelope(snapshot: dict, *, revision: int | None = None,
              digest: str | None = None) -> dict:
     return {
         "schema": authority.CONTRACT,
-        "found": True,
         "revision": revision if revision is not None else snapshot["revision"],
         "digest": digest or authority.canonical_digest(snapshot),
         "observed_at": snapshot["observed_at"],
@@ -133,11 +133,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(fixture.status_code, self._error_body("dash unavailable"))
                 return
             if not fixture.remote:
-                self._reply(200, {"schema": authority.CONTRACT, "found": False})
+                # Dash's documented status shape: metadata only, no envelope schema.
+                self._reply(200, {"found": False, "revision": None, "digest": None,
+                                  "observed_at": None, "origin": None})
                 return
             snapshot = fixture.remote
             self._reply(200, {
-                "schema": authority.CONTRACT, "found": True,
+                "found": True,
                 "revision": snapshot["revision"],
                 "digest": authority.canonical_digest(snapshot),
                 "observed_at": snapshot["observed_at"], "origin": "kali",
@@ -223,7 +225,8 @@ class AuthorityContract(unittest.TestCase):
     def config(self, **overrides):
         data = {
             "mode": "dash", "url": self.url, "token_file": self.token_path,
-            "workspace": "local", "fallback_local": False, "interval_seconds": 30,
+            "workspace": "local", "instance_id": INSTANCE,
+            "fallback_local": False, "interval_seconds": 30,
             "state_file": str(Path(self.home) / "authority-state.json"),
         }
         data.update(overrides)
@@ -242,6 +245,7 @@ class AuthorityContract(unittest.TestCase):
         self.assertFalse(defaults["fallback_local"])
         self.assertEqual(defaults["interval_seconds"], 30)
         self.assertEqual(defaults["workspace"], "local")
+        self.assertEqual(defaults["instance_id"], "")
         self.assertEqual(Path(defaults["state_file"]).parent, Path(self.home))
 
         main = Path(self.home) / "frog.json"
@@ -251,10 +255,12 @@ class AuthorityContract(unittest.TestCase):
         dedicated = Path(self.home) / "authority.json"
         dedicated.write_text(json.dumps({
             "mode": "dash", "workspace": "file", "url": self.url,
+            "instance_id": INSTANCE,
         }), encoding="utf-8")
         merged = authority.load_config(
             config_path=str(main), authority_file=str(dedicated),
             environ={**self.environ, "FROG_AUTHORITY_WORKSPACE": "env",
+                     "FROG_AUTHORITY_INSTANCE_ID": INSTANCE.upper(),
                      "FROG_AUTHORITY_FALLBACK_LOCAL": "yes"},
         )
         self.assertEqual(merged["mode"], "dash")
@@ -262,6 +268,7 @@ class AuthorityContract(unittest.TestCase):
         self.assertEqual(merged["interval_seconds"], 7)  # main config survives
         self.assertTrue(merged["fallback_local"])
         self.assertEqual(merged["url"], self.url)
+        self.assertEqual(merged["instance_id"], INSTANCE)  # env is lowercased
 
         with self.assertRaises(authority.AuthorityError) as caught:
             authority.load_config(environ={**self.environ, "FROG_AUTHORITY_MODE": "master"})
@@ -269,6 +276,10 @@ class AuthorityContract(unittest.TestCase):
         with self.assertRaises(authority.AuthorityError) as caught:
             authority.load_config(authority_file=str(dedicated),
                                   environ={**self.environ, "FROG_AUTHORITY_WORKSPACE": "../etc"})
+        self.assertEqual(caught.exception.code, "invalid_config")
+        with self.assertRaises(authority.AuthorityError) as caught:
+            authority.load_config(authority_file=str(dedicated),
+                                  environ={**self.environ, "FROG_AUTHORITY_INSTANCE_ID": "not-a-uuid"})
         self.assertEqual(caught.exception.code, "invalid_config")
         bad = Path(self.home) / "bad-authority.json"
         bad.write_text('{"token": "frg_x_y"}', encoding="utf-8")
@@ -332,6 +343,20 @@ class AuthorityContract(unittest.TestCase):
         self.assertEqual(result["revision"], 1)
         self.assertNotIn("state", result)
 
+    def test_status_accepts_schema_bearing_and_rejects_wrong_schema(self):
+        snapshot = state()
+        schema_bearing = {
+            "schema": authority.CONTRACT, "found": True,
+            "revision": snapshot["revision"], "digest": authority.canonical_digest(snapshot),
+            "observed_at": snapshot["observed_at"], "origin": "kali",
+        }
+        result = authority.validate_status(schema_bearing, "local")
+        self.assertTrue(result["found"])
+        self.assertEqual(result["schema"], authority.CONTRACT)
+        with self.assertRaises(authority.AuthorityError) as caught:
+            authority.validate_status(dict(schema_bearing, schema="frog.authority.v2"), "local")
+        self.assertEqual(caught.exception.code, "wrong_schema")
+
     def test_transport_rules_and_bounded_body(self):
         self.assertEqual(authority.endpoint("https://dash.ragbaz.cc/api/"),
                          "https://dash.ragbaz.cc/api")
@@ -360,7 +385,7 @@ class AuthorityContract(unittest.TestCase):
         self.assertEqual(first["base_revision"], 0)
         body = self.fixture.requests[-1]["body"]
         self.assertEqual(body["base_revision"], 0)
-        self.assertNotIn("instance_id", body)
+        self.assertEqual(body["instance_id"], INSTANCE)
         self.assertNotIn(TOKEN, json.dumps(body))
         self.assertEqual(self.fixture.stored_revision, 1)
 
@@ -369,6 +394,14 @@ class AuthorityContract(unittest.TestCase):
         self.assertTrue(second["pushed"])
         self.assertEqual(self.fixture.requests[-1]["body"]["base_revision"], 1)
         self.assertEqual(self.fixture.stored_revision, 2)
+
+    def test_wire_envelope_drops_display_only_projection_fields(self):
+        local = authority._bounded_projection(state())
+        self.assertTrue({"read_only", "lanes", "counts"} <= set(local))
+        envelope = authority._make_envelope(self.config(), local, 0)
+        self.assertEqual(set(envelope["state"]), set(authority.WIRE_STATE_KEYS))
+        self.assertEqual(envelope["digest"], authority.canonical_digest(envelope["state"]))
+        self.assertEqual(envelope["instance_id"], INSTANCE)
 
     def test_stale_base_refuses_or_retries_with_fresh_base(self):
         config = self.config()
@@ -419,7 +452,8 @@ class AuthorityContract(unittest.TestCase):
             config_file = Path(self.home) / "cli-config.json"
             config_file.write_text(json.dumps({"authority": {
                 "mode": "dash", "url": self.url, "token_file": self.token_path,
-                "workspace": "local", "state_file": config["state_file"],
+                "workspace": "local", "instance_id": INSTANCE,
+                "state_file": config["state_file"],
             }}), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -547,7 +581,7 @@ class AuthorityContract(unittest.TestCase):
             config_file = Path(self.home) / "cli-config.json"
             config_file.write_text(json.dumps({"authority": {
                 "mode": "dash", "url": self.url, "token_file": self.token_path,
-                "workspace": "local",
+                "workspace": "local", "instance_id": INSTANCE,
             }}), encoding="utf-8")
             out = io.StringIO()
             err = io.StringIO()

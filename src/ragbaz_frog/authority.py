@@ -31,6 +31,9 @@ from . import store
 
 CONTRACT = "frog.authority.v1"
 PROJECTION_SCHEMA = "frog.kanban-projection.v0"
+WIRE_STATE_KEYS = (
+    "schema", "source", "revision", "observed_at", "repositories", "cards", "events",
+)
 CACHE_SCHEMA = "frog.authority-cache.v1"
 MAX_BODY = 256 * 1024
 MAX_CARDS = 200
@@ -57,9 +60,10 @@ HARD_CODES = frozenset({
 SOFT_CODES = frozenset({"unreachable", "unavailable"})
 _TOKEN_LEAK_PATTERN = re.compile(r"frg_[A-Za-z0-9_-]+")
 _WORKSPACE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_UUID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _CREDENTIAL_PATTERN = re.compile(r"^frg_[A-Za-z0-9_-]{1,64}_[A-Za-z0-9_-]{8,256}$")
 ALLOWED_CONFIG_KEYS = frozenset({
-    "mode", "url", "token_file", "workspace", "fallback_local",
+    "mode", "url", "token_file", "workspace", "instance_id", "fallback_local",
     "interval_seconds", "state_file",
 })
 
@@ -167,6 +171,7 @@ def load_config(*, config_path: str | None = None, authority_file: str | None = 
         "url": "",
         "token_file": "",
         "workspace": "local",
+        "instance_id": "",
         "fallback_local": False,
         "interval_seconds": 30,
         "state_file": "",
@@ -187,6 +192,7 @@ def load_config(*, config_path: str | None = None, authority_file: str | None = 
         "FROG_AUTHORITY_URL": "url",
         "FROG_AUTHORITY_TOKEN_FILE": "token_file",
         "FROG_AUTHORITY_WORKSPACE": "workspace",
+        "FROG_AUTHORITY_INSTANCE_ID": "instance_id",
         "FROG_AUTHORITY_FALLBACK_LOCAL": "fallback_local",
     }
     for env_name, key in env_map.items():
@@ -203,6 +209,12 @@ def load_config(*, config_path: str | None = None, authority_file: str | None = 
     data["mode"] = data["mode"].lower()
     if not isinstance(data["workspace"], str) or not _WORKSPACE_PATTERN.match(data["workspace"]):
         raise AuthorityError("invalid_config", "authority workspace must be a bounded identifier")
+    instance_id = str(data["instance_id"] or "").strip().lower()
+    if instance_id and not _UUID_PATTERN.match(instance_id):
+        raise AuthorityError("invalid_config", "instance_id must be a lowercase UUID")
+    if data["mode"] == "dash" and not instance_id:
+        raise AuthorityError("invalid_config", "instance_id is required in dash mode")
+    data["instance_id"] = instance_id
     if not isinstance(data["fallback_local"], bool):
         raw = str(data["fallback_local"]).strip().lower()
         if raw not in ("1", "true", "yes", "0", "false", "no"):
@@ -236,6 +248,7 @@ def public_config(config: dict) -> dict:
         "mode": config["mode"],
         "url": config["url"] or None,
         "workspace": config["workspace"],
+        "instance_id": config.get("instance_id") or None,
         "token_configured": bool(config["token_file"]),
         "fallback_local": config["fallback_local"],
         "interval_seconds": config["interval_seconds"],
@@ -438,6 +451,17 @@ def _bounded_projection(state: dict, *, check_future: bool = True) -> dict:
         lane: sum(1 for card in bounded["cards"] if card["lane"] == lane) for lane in LANES
     }
     return validate_state(bounded, check_future=check_future)
+
+
+def _wire_state(state: dict) -> dict:
+    """The exact bounded projection Dash accepts; display-only fields are dropped.
+
+    Dash requires exactly the seven contract fields and computes the digest over
+    that object. Frog's local board additionally uses `read_only`, `lanes` and
+    `counts`; those must never appear in a wire envelope or its digest.
+    """
+    state = validate_state(state)
+    return {key: state[key] for key in WIRE_STATE_KEYS}
 
 
 def default_local_state(config: dict) -> dict:
@@ -729,13 +753,25 @@ def _validate_envelope_shell(payload: dict, workspace: str) -> None:
 
 
 def validate_status(payload: dict, workspace: str) -> dict:
-    _validate_envelope_shell(payload, workspace)
+    # Dash's status endpoint returns metadata only, without the envelope schema
+    # or workspace. Accept that documented shape as well as a schema-bearing
+    # envelope, but stay strict about unknown fields and invalid metadata.
+    if not isinstance(payload, dict):
+        raise AuthorityError("wrong_schema", "authority status is not an object")
+    if "schema" in payload and payload["schema"] != CONTRACT:
+        raise AuthorityError("wrong_schema", "unexpected authority status schema")
+    if payload.get("workspace") not in (None, workspace):
+        raise AuthorityError("wrong_schema", "authority status names another workspace")
     found = payload.get("found")
     if not isinstance(found, bool):
         raise AuthorityError("wrong_schema", "authority status has no found flag")
+    allowed = {"schema", "found", "revision", "digest", "observed_at", "origin",
+               "instance_id", "workspace"}
+    if set(payload) - allowed:
+        raise AuthorityError("wrong_schema", "authority status has unknown fields")
     if not found:
-        if set(payload) - {"schema", "found"}:
-            raise AuthorityError("wrong_schema", "empty authority status has extra fields")
+        if any(payload.get(key) is not None for key in ("revision", "digest", "observed_at", "origin")):
+            raise AuthorityError("wrong_schema", "empty authority status has metadata")
         return {"schema": CONTRACT, "found": False}
     required = {"revision", "digest", "observed_at", "origin"}
     if not required <= set(payload) or "state" in payload or "base_revision" in payload:
@@ -746,13 +782,21 @@ def validate_status(payload: dict, workspace: str) -> dict:
         raise AuthorityError("wrong_schema", "authority status digest is invalid")
     if _parse_time(payload["observed_at"]) is None or not _text(payload["origin"], 200):
         raise AuthorityError("wrong_schema", "authority status metadata is invalid")
-    return {key: payload[key] for key in ("schema", "found", "revision", "digest", "observed_at", "origin")}
+    return {"schema": CONTRACT, "found": True, "revision": payload["revision"],
+            "digest": payload["digest"], "observed_at": payload["observed_at"],
+            "origin": payload["origin"]}
 
 
 def validate_pull(payload: dict, workspace: str) -> dict:
     _validate_envelope_shell(payload, workspace)
-    if payload.get("found") is not True:
-        if payload.get("found") is not False or set(payload) - {"schema", "found"}:
+    # A full snapshot envelope is implicitly found; Dash only sets `found` on
+    # the empty response. Accept both that documented shape and an explicit
+    # found flag from older/mirror implementations.
+    found = payload.get("found", True)
+    if not isinstance(found, bool):
+        raise AuthorityError("wrong_schema", "authority pull has an invalid found flag")
+    if not found:
+        if set(payload) - {"schema", "found"}:
             raise AuthorityError("wrong_schema", "authority pull has an unexpected shape")
         return {"schema": CONTRACT, "found": False}
     required = {"revision", "digest", "observed_at", "state"}
@@ -768,7 +812,9 @@ def validate_pull(payload: dict, workspace: str) -> dict:
         raise AuthorityError("wrong_schema", "authority pull digest is invalid")
     if digest != canonical_digest(state):
         raise AuthorityError("digest_mismatch", "authority pull digest does not match its state")
-    result = {key: payload[key] for key in ("schema", "found", "revision", "digest", "observed_at", "state")}
+    result = {"schema": CONTRACT, "found": True,
+              "revision": payload["revision"], "digest": digest,
+              "observed_at": payload["observed_at"], "state": state}
     if "origin" in payload:
         result["origin"] = payload["origin"]
     if "instance_id" in payload:
@@ -832,7 +878,7 @@ def _local_payload(config: dict, state: dict, *, fallback: bool = False,
     return {
         "ok": True, "mode": config["mode"], "source": "local-frog",
         "workspace": config["workspace"], "found": True,
-        "revision": state["revision"], "digest": canonical_digest(state),
+        "revision": state["revision"], "digest": canonical_digest(_wire_state(state)),
         "observed_at": state["observed_at"], "state": state,
         "board": projection_to_board_snapshot(state),
         "fallback": fallback, "degraded": error_code,
@@ -854,7 +900,7 @@ def status(config: dict, *, client=None, cache=None, local_state_fn=None) -> dic
     if config["mode"] == "local":
         state = _bounded_projection((local_state_fn or default_local_state)(config))
         summary.update(found=True, source="local-frog", revision=state["revision"],
-                       digest=canonical_digest(state), observed_at=state["observed_at"])
+                       digest=canonical_digest(_wire_state(state)), observed_at=state["observed_at"])
         return summary
     dash_client = _client_for(config, client)
     try:
@@ -864,7 +910,7 @@ def status(config: dict, *, client=None, cache=None, local_state_fn=None) -> dic
         if state is None:
             raise
         summary.update(found=True, source="local-frog", fallback=True, degraded=error.code,
-                       revision=state["revision"], digest=canonical_digest(state),
+                       revision=state["revision"], digest=canonical_digest(_wire_state(state)),
                        observed_at=state["observed_at"])
         return summary
     summary.update(remote, source="dash", fallback=False)
@@ -926,9 +972,10 @@ def pull(config: dict, *, client=None, cache=None, local_state_fn=None) -> dict:
 
 
 def _make_envelope(config: dict, state: dict, base_revision: int) -> dict:
-    state = validate_state(state)
+    state = _wire_state(state)
     return {
         "schema": CONTRACT,
+        "instance_id": config["instance_id"],
         "workspace": config["workspace"],
         "revision": state["revision"],
         "base_revision": base_revision,
@@ -965,6 +1012,7 @@ def push(config: dict, *, state: dict | None = None, client=None, cache=None,
         current = _parse_time(state["observed_at"])
         if earlier and current and current < earlier:
             raise AuthorityError("invalid_state", "local observation is older than the last one")
+    state = _wire_state(state)
     digest = canonical_digest(state)
     base = int((entry or {}).get("base_revision") or 0)
     previous = (entry or {}).get("pushed_revision")
@@ -1011,7 +1059,7 @@ def sync_once(config: dict, *, client=None, cache=None, local_state_fn=None) -> 
         result = pull(config, client=client, cache=cache, local_state_fn=local_state_fn)
         return dict(result, pushed=False, synced=True)
     state = dict(_bounded_projection((local_state_fn or default_local_state)(config)))
-    digest = canonical_digest(state)
+    digest = canonical_digest(_wire_state(state))
     try:
         observed = pull(config, client=client, cache=cache, local_state_fn=local_state_fn)
     except AuthorityError as error:
