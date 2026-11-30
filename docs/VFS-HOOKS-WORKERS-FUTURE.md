@@ -16,7 +16,7 @@ Build a **reactive data plane** where workers subscribe to VFS/DB changes and ac
 | **SSH optimization** | ✅ Server-side `find` / `git ls-files` |
 | **Event log** | ✅ `event_log` table in SQLite |
 | **Hook dispatch** | ✅ `frog hook dispatch` (manual/CLI) |
-| **Webhooks** | ❌ Not implemented |
+| **Webhooks** | ✅ Generic batches and `ephor` `/capture` dispatch |
 | **Worker framework** | ❌ Not implemented |
 | **Change streams** | ❌ Not implemented |
 

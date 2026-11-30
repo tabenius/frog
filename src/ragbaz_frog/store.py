@@ -5400,6 +5400,106 @@ def _post_json(url: str, body: dict, *, timeout: float = 5.0) -> tuple[int, str]
         return int(exc.code), text
 
 
+_EPHOR_HOOK_KIND = "ephor"
+_EPHOR_ARG_VALUE_LIMIT = 240
+_EPHOR_ARG_COUNT_LIMIT = 8
+_EPHOR_SESSION_LIMIT = 128
+_EPHOR_ACTION_LIMIT = 200
+
+
+def _bounded_audit_text(value, *, limit: int = _EPHOR_ARG_VALUE_LIMIT) -> str:
+    """Keep Ephor capture arguments compact, single-line and predictable."""
+    text = str(value).replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    return text[:limit]
+
+
+def _ephor_arguments(event: dict) -> list[str]:
+    """Carry correlation fields only; never forward arbitrary event payloads."""
+    args = [f"frog_event_id={event['id']}"]
+    for field, label in (
+        ("task_slug", "task"),
+        ("repo_path", "repo"),
+        ("summary", "summary"),
+        ("origin_box_id", "origin"),
+    ):
+        value = event.get(field)
+        if value not in (None, ""):
+            args.append(f"{label}={_bounded_audit_text(value)}")
+    return args[:_EPHOR_ARG_COUNT_LIMIT]
+
+
+def _ephor_capture_body(event: dict) -> dict:
+    actor = _bounded_audit_text(event.get("actor") or "frog", limit=_EPHOR_SESSION_LIMIT)
+    return {
+        "session_id": actor,
+        "agent_class": "frog",
+        "action": _bounded_audit_text(
+            f"frog.{event['kind']}", limit=_EPHOR_ACTION_LIMIT
+        ),
+        "arguments": _ephor_arguments(event),
+        "caller_stack": ["frog.hook.dispatch"],
+    }
+
+
+def _dispatch_ephor_hook(hook: dict, events: list[dict], request_fn) -> dict:
+    sent = 0
+    attempted = 0
+    status = None
+    error = None
+    captures = []
+    for event in events:
+        attempted += 1
+        try:
+            status, text = request_fn(hook["url"], _ephor_capture_body(event))
+            status = int(status)
+        except Exception as exc:
+            status = None
+            error = str(exc)[:500]
+            break
+        if not 200 <= status < 300:
+            error = str(text)[:500]
+            break
+        try:
+            receipt = json.loads(text) if text else {}
+        except (TypeError, ValueError):
+            receipt = {}
+        if receipt.get("accepted") is False or not receipt.get("entry_id"):
+            error = "incomplete Ephor capture receipt"
+            break
+        captures.append(
+            {
+                "event_id": event["id"],
+                "status": status,
+                "entry_id": receipt.get("entry_id"),
+                "hash": receipt.get("hash"),
+            }
+        )
+        sent += 1
+    last_sent_id = events[sent - 1]["id"] if sent else int(hook["last_event_id"] or 0)
+    now = utc_now_iso()
+    conn_update = (
+        "UPDATE event_hooks SET last_event_id = ?, last_status = ?, last_error = ?, "
+        "updated_at = ?"
+    )
+    if sent:
+        conn_update += ", last_sent_at = ?"
+    conn_update += " WHERE id = ?"
+    params = [last_sent_id, status, error, now]
+    if sent:
+        params.append(now)
+    params.append(hook["id"])
+    return {
+        "hook_update": (conn_update, tuple(params)),
+        "hook": hook,
+        "sent": sent,
+        "attempted": attempted,
+        "status": status,
+        "ok": sent == len(events),
+        "error": error,
+        "captures": captures,
+    }
+
+
 def event_hook_dispatch(
     conn, *, hook_id: int | None = None, limit: int = 50, request_fn=None
 ) -> dict:
@@ -5423,6 +5523,14 @@ def event_hook_dispatch(
         events = _hook_events(conn, int(hook["last_event_id"] or 0), limit)
         if not events:
             dispatches.append({"hook": hook, "sent": 0, "status": None, "ok": True})
+            continue
+        kind = str(hook.get("kind") or "webhook").strip().lower()
+        if kind == _EPHOR_HOOK_KIND:
+            outcome = _dispatch_ephor_hook(hook, events, request_fn)
+            sql, params = outcome.pop("hook_update")
+            conn.execute(sql, params)
+            dispatches.append(outcome)
+            ok = ok and outcome["ok"]
             continue
         body = {"hook_id": hook["id"], "kind": hook["kind"], "events": events}
         try:

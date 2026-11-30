@@ -1833,7 +1833,7 @@ def build_parser() -> argparse.ArgumentParser:
     hook_sub = hook.add_subparsers(dest="hook_command", required=True)
     hook_add = hook_sub.add_parser("add", help="Add or update an event webhook URL")
     hook_add.add_argument("url")
-    hook_add.add_argument("--kind", default="webhook", choices=["webhook", "slack", "discord"])
+    hook_add.add_argument("--kind", default="webhook", choices=["webhook", "slack", "discord", "ephor"])
     hook_add.add_argument("--disabled", action="store_true", help="Create the hook disabled")
     hook_list = hook_sub.add_parser("list", help="List event webhooks")
     hook_list.add_argument("--include-disabled", action="store_true")
