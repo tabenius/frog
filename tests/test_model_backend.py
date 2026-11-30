@@ -303,6 +303,15 @@ class ModelBackendTests(unittest.TestCase):
             self.assertEqual(len(client.task_takeovers('alpha','one')),201)
             self.assertEqual(read.call_args.args[2]['after'],200)
 
+    def test_conflicts_are_model_mutations(self):
+        client = model_client.ModelClient('http://localhost:9091/')
+        with patch.object(client, 'write', return_value={'items': [{'status': 'applied'}]}) as write:
+            client.conflict('alpha', 'op1', task_id='a', conflicts_with='b', reason='same files')
+            self.assertEqual(write.call_args.args[2], {'kind': 'add_conflict', 'task_id': 'a', 'conflicts_with': 'b', 'reason': 'same files'})
+            client.conflict('alpha', 'op2', task_id='a', conflicts_with='b', remove=True)
+            self.assertEqual(write.call_args.args[2], {'kind': 'remove_conflict', 'task_id': 'a', 'conflicts_with': 'b'})
+        self.assertIn('add_conflict', model_client.MUTATIONS)
+
     def test_task_history_pages_by_position(self):
         client = model_client.ModelClient('http://localhost:9091/')
         first = [{'position':i+1} for i in range(200)]

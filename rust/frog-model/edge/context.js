@@ -18,6 +18,8 @@ export const COMMANDS = {
   create_task: [["repo_id", "str"], ["task_id", "str"], ["title", "str"], ["priority", "u8"], ["initial_status", "str?"]],
   add_dependency: [["task_id", "str"], ["depends_on", "str"]],
   remove_dependency: [["task_id", "str"], ["depends_on", "str"]],
+  add_conflict: [["task_id", "str"], ["conflicts_with", "str"], ["reason", "str?"]],
+  remove_conflict: [["task_id", "str"], ["conflicts_with", "str"]],
   claim_task: [["task_id", "str"], ["expected_revision", "u32"]],
   take_over_task: [["task_id", "str"], ["expected_revision", "u32"], ["expected_assignee", "str?"], ["lease_id", "str"], ["reason", "str"]],
   task_takeovers: [["task_id", "str"], ["limit", "u32"], ["after", "str?"]],

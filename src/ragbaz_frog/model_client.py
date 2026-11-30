@@ -20,7 +20,7 @@ MAX_BODY = 1024 * 1024
 TIMEOUT = 15
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 MUTATIONS = {"register_repo", "create_task", "claim_task", "take_over_task", "transition_task",
-             "cancel_task", "add_dependency", "remove_dependency", "edit_task", "edit_task_fields", "provider_import", "acquire_lock", "release_lock"}
+             "cancel_task", "add_dependency", "remove_dependency", "add_conflict", "remove_conflict", "edit_task", "edit_task_fields", "provider_import", "acquire_lock", "release_lock"}
 # Frog's historical priority words, mapped to the model's numeric levels.
 PRIORITIES = {"p0": 0, "p1": 1, "p2": 2, "p3": 3}
 STATUSES = {"idea": "idea", "todo": "todo", "review": "review", "published": "published", "done": "done"}
@@ -243,6 +243,13 @@ class ModelClient:
                block: bool = True) -> dict:
         return self.write(workspace, operation_id, {"kind": "add_dependency" if block else "remove_dependency",
                                                     "task_id": task_id, "depends_on": depends_on})
+
+    def conflict(self, workspace: str, operation_id: str, *, task_id: str, conflicts_with: str,
+                 reason: str | None = None, remove: bool = False) -> dict:
+        """Two tasks that must not be in progress at the same time (symmetric)."""
+        if remove:
+            return self.write(workspace, operation_id, {"kind": "remove_conflict", "task_id": task_id, "conflicts_with": conflicts_with})
+        return self.write(workspace, operation_id, {"kind": "add_conflict", "task_id": task_id, "conflicts_with": conflicts_with, "reason": reason})
 
     def edit_task(self, workspace: str, operation_id: str, *, task_id: str,
                   expected_revision: int, title: str | None = None, priority: str | None = None,

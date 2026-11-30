@@ -301,6 +301,32 @@ The model reads history with the `task_history` command (WIT `frog:model@0.4.0`,
 `GET /v1/workspaces/{ws}/task-history?task=…`, `frog task history SLUG`), paged by
 `position`.
 
+### Work state
+
+- **Conflicts** are now a model concept (additive service migration `0009`,
+  `frog_model_conflicts`): symmetric, stored once as the ordered pair, created and
+  removed with `add_conflict` / `remove_conflict` (WIT 0.4.0, `frog task conflict`
+  in model mode), with `task.conflict_added/_removed` events. As in legacy
+  `task_next`, a task cannot be claimed while a task it conflicts with is
+  `in_progress`, and the board shows it `blocked` with `conflicts` and
+  `conflicts_in_progress` lists. The live legacy adapter maps `task_conflicts`
+  into the same view. The importer brings legacy conflicts in as canonical pairs
+  (both directions merged: earliest time, first given reason), verified by
+  fingerprint with provenance in `frog_migration_conflict_import`; self-conflicts
+  and pairs with an unprojected task are findings.
+- **Assignments**: every `task_assignments` row becomes task history (source
+  `legacy.task_assignments`, actor = agent, `{"active": …}`, notes). An active
+  assignment that differs from the imported assignee, or several active ones,
+  are findings.
+- **Locks are never imported as model leases**: a model lease needs a lease id its
+  holder knows. An active legacy lock is the finding `active_lock_blocks_cutover`
+  (a legacy writer is still working: pause writers and wait for release before a
+  cutover snapshot); released locks stay in the archive (`lock_history_archive_only`).
+
+On the 2026-11-30 snapshot: 13 conflicts imported (7 have an unprojected task),
+1,591 history rows including assignments, no assignment mismatches and no active
+locks (all 269 are history).
+
 ## Durable staging checkpoints and read-only resume
 
 First capture an explicit source snapshot so later live edits do not change the

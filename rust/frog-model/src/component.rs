@@ -117,6 +117,15 @@ impl exports::frog::model::planner::Guest for Component {
                 limit: v.limit,
                 after: v.after,
             },
+            Command::AddConflict(v) => crate::Command::AddConflict {
+                task_id: v.task_id,
+                conflicts_with: v.conflicts_with,
+                reason: v.reason,
+            },
+            Command::RemoveConflict(v) => crate::Command::RemoveConflict {
+                task_id: v.task_id,
+                conflicts_with: v.conflicts_with,
+            },
             Command::TaskHistory(v) => crate::Command::TaskHistory {
                 task_id: v.task_id,
                 limit: v.limit,

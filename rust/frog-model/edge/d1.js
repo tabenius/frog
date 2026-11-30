@@ -17,7 +17,7 @@ export const PLAN_SCHEMA = "frog.model.v1";
 export const MAX_STATEMENTS = 128;
 export const MAX_SQL_BYTES = 16 * 1024;
 export const MAX_PARAM_BYTES = 64 * 1024;
-const JSON_LIST_COLUMNS = new Set(["unmet_dependencies", "dependencies", "blocks"]);
+const JSON_LIST_COLUMNS = new Set(["unmet_dependencies", "dependencies", "blocks", "conflicts", "conflicts_in_progress"]);
 const bytes = (text) => new TextEncoder().encode(text).length;
 
 export class D1MappingError extends Error {}

@@ -19,7 +19,9 @@ pub const SERVICE_MIGRATION: &str = concat!(
     "\n",
     include_str!("../sql/0006_native_handoffs.sql"),
     "\n",
-    include_str!("../sql/0007_task_history.sql")
+    include_str!("../sql/0007_task_history.sql"),
+    "\n",
+    include_str!("../sql/0009_conflicts.sql")
 );
 pub const IDEA_MIGRATION: &str = include_str!("../sql/0005_idea_status.sql");
 /// Priorities the model accepts; Frog's legacy vocabulary is a host concern.
@@ -73,6 +75,16 @@ pub enum Command {
     RemoveDependency {
         task_id: String,
         depends_on: String,
+    },
+    /// Two tasks that must not be in progress at the same time (symmetric).
+    AddConflict {
+        task_id: String,
+        conflicts_with: String,
+        reason: Option<String>,
+    },
+    RemoveConflict {
+        task_id: String,
+        conflicts_with: String,
     },
     /// Block the task once. Unblocking is a remove_dependency, not a flag.
     ClaimTask {
@@ -255,6 +267,10 @@ WHEN t.status='idea' THEN 'idea' \
 WHEN EXISTS (SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p \
   ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on \
   WHERE d.workspace_id=t.workspace_id AND d.task_id=t.task_id AND (p.status IS NULL OR p.status!='done')) \
+THEN 'blocked' \
+WHEN EXISTS (SELECT 1 FROM frog_model_conflicts c JOIN frog_model_tasks o ON o.workspace_id=c.workspace_id \
+  AND o.task_id=CASE WHEN c.task_id=t.task_id THEN c.conflicts_with ELSE c.task_id END \
+  WHERE c.workspace_id=t.workspace_id AND (c.task_id=t.task_id OR c.conflicts_with=t.task_id) AND o.status='in_progress') \
 THEN 'blocked' ELSE 'idea' END AS lane,\
 (SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j \
   LEFT JOIN frog_model_tasks p ON p.workspace_id=j.workspace_id AND p.task_id=j.depends_on \
@@ -263,7 +279,12 @@ THEN 'blocked' ELSE 'idea' END AS lane,\
 (SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j \
   WHERE j.workspace_id=t.workspace_id AND j.task_id=t.task_id ORDER BY j.depends_on) o) AS dependencies,\
 (SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.task_id AS id FROM frog_model_dependencies j \
-  WHERE j.workspace_id=t.workspace_id AND j.depends_on=t.task_id ORDER BY j.task_id) o) AS blocks \
+  WHERE j.workspace_id=t.workspace_id AND j.depends_on=t.task_id ORDER BY j.task_id) o) AS blocks,\
+(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT CASE WHEN c.task_id=t.task_id THEN c.conflicts_with ELSE c.task_id END AS id \
+  FROM frog_model_conflicts c WHERE c.workspace_id=t.workspace_id AND (c.task_id=t.task_id OR c.conflicts_with=t.task_id) ORDER BY id) o) AS conflicts,\
+(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT x.task_id AS id FROM frog_model_conflicts c JOIN frog_model_tasks x \
+  ON x.workspace_id=c.workspace_id AND x.task_id=CASE WHEN c.task_id=t.task_id THEN c.conflicts_with ELSE c.task_id END \
+  WHERE c.workspace_id=t.workspace_id AND (c.task_id=t.task_id OR c.conflicts_with=t.task_id) AND x.status='in_progress' ORDER BY id) o) AS conflicts_in_progress \
 FROM frog_model_tasks t WHERE t.workspace_id=?1";
 
 /// One mutation: idempotency receipt, conditional entity write, event, outcome
@@ -296,6 +317,9 @@ const WROTE: &str = "EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1
 AND last_operation_id=?2)";
 const EDGE: &str = "EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 \
 AND task_id=?5 AND depends_on=?6)";
+/// A conflict pair, bound in canonical order (?5 < ?6).
+const CONFLICT: &str = "EXISTS(SELECT 1 FROM frog_model_conflicts WHERE workspace_id=?1 \
+AND task_id=?5 AND conflicts_with=?6)";
 
 /// Highest `?N` placeholder in a statement, ignoring quoted text. Hosts must
 /// bind exactly this many values, so the bound vector is sliced per statement
@@ -717,6 +741,43 @@ AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
                 satisfied: EDGE, event: "task.dependency_added", entity_kind: "task",
             })
         }
+        Command::AddConflict { task_id, conflicts_with, reason } => {
+            id(task_id)?;
+            id(conflicts_with)?;
+            if task_id == conflicts_with {
+                return Err("a task cannot conflict with itself".into());
+            }
+            if let Some(reason) = reason {
+                title(reason).map_err(|_| "conflict reason must be 1-500 printable characters".to_string())?;
+            }
+            let (first, second) = if task_id < conflicts_with { (task_id, conflicts_with) } else { (conflicts_with, task_id) };
+            mutation(&request, Mutation {
+                entity: "INSERT INTO frog_model_conflicts(workspace_id,task_id,conflicts_with,reason) \
+SELECT ?1,?5,?6,?7 WHERE EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) \
+AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6) \
+ON CONFLICT(workspace_id,task_id,conflicts_with) DO NOTHING",
+                effect: json!(first), secondary: json!(second), extras: vec![json!(reason)],
+                precheck: Some(&format!("UPDATE frog_model_operations SET changed=1 WHERE {PENDING} AND NOT {CONFLICT} \
+AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) \
+AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)")),
+                satisfied: CONFLICT, event: "task.conflict_added", entity_kind: "task",
+            })
+        }
+        Command::RemoveConflict { task_id, conflicts_with } => {
+            id(task_id)?;
+            id(conflicts_with)?;
+            if task_id == conflicts_with {
+                return Err("a task cannot conflict with itself".into());
+            }
+            let (first, second) = if task_id < conflicts_with { (task_id, conflicts_with) } else { (conflicts_with, task_id) };
+            mutation(&request, Mutation {
+                entity: "DELETE FROM frog_model_conflicts WHERE workspace_id=?1 AND task_id=?5 AND conflicts_with=?6",
+                effect: json!(first), secondary: json!(second), extras: Vec::new(),
+                precheck: Some(&format!("UPDATE frog_model_operations SET changed=1 WHERE {PENDING} AND {CONFLICT}")),
+                satisfied: &format!("NOT {CONFLICT}"),
+                event: "task.conflict_removed", entity_kind: "task",
+            })
+        }
         Command::RemoveDependency {
             task_id,
             depends_on,
@@ -799,6 +860,9 @@ status_observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AN
 AND status='todo' AND (assignee IS NULL OR assignee=?4) AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies d \
 LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on \
  WHERE d.workspace_id=?1 AND d.task_id=?5 AND (p.status IS NULL OR p.status!='done')) \
+AND NOT EXISTS(SELECT 1 FROM frog_model_conflicts c JOIN frog_model_tasks o ON o.workspace_id=c.workspace_id \
+ AND o.task_id=CASE WHEN c.task_id=?5 THEN c.conflicts_with ELSE c.task_id END \
+ WHERE c.workspace_id=?1 AND (c.task_id=?5 OR c.conflicts_with=?5) AND o.status='in_progress') \
 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')",
                 effect: json!(task_id), secondary: json!(expected_revision), extras: Vec::new(),
                 precheck: None, satisfied: WROTE, event: "task.claimed", entity_kind: "task",

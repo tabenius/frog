@@ -202,7 +202,7 @@
         "operation_id": "op-11"
       },
       "native": {
-        "error": "unknown variant `grant_admin`, expected one of `register_repo`, `create_task`, `add_dependency`, `remove_dependency`, `claim_task`, `take_over_task`, `task_takeovers`, `task_history`, `transition_task`, `cancel_task`, `edit_task`, `edit_task_fields`, `task_details`, `provider_import`, `provider_outbox`, `record_verification`, `verifications`, `acquire_lock`, `release_lock`, `locks`, `describe_task`, `board`, `repositories`, `events`"
+        "error": "unknown variant `grant_admin`, expected one of `register_repo`, `create_task`, `add_dependency`, `remove_dependency`, `add_conflict`, `remove_conflict`, `claim_task`, `take_over_task`, `task_takeovers`, `task_history`, `transition_task`, `cancel_task`, `edit_task`, `edit_task_fields`, `task_details`, `provider_import`, `provider_outbox`, `record_verification`, `verifications`, `acquire_lock`, `release_lock`, `locks`, `describe_task`, `board`, `repositories`, `events`"
       }
     },
     {

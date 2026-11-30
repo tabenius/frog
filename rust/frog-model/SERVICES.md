@@ -66,6 +66,14 @@ history imported from legacy Frog (`frog_model_task_history`, `GET …/task-hist
 paged by `position`). Check for active work before
 using takeover: the model enforces coordination, not human inactivity.
 
+## Conflicts
+
+`frog task conflict ID OTHER [--reason …] [--remove]` records that two tasks must not be in
+progress at the same time (symmetric, stored once). While one is `in_progress` the other
+cannot be claimed and shows `blocked` on the board, with `conflicts` and
+`conflicts_in_progress` lists. Adding an existing pair, or removing a missing one, is
+idempotent; both endpoints must exist.
+
 ## Providers
 
 `frog provider pull --source jira --file normalized.json`, `outbox`, and configured

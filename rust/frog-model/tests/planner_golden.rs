@@ -28,7 +28,7 @@ fn every_wit_command_has_a_golden_case() {
     let start = wit.find("variant command {").unwrap() + "variant command {".len();
     let variant = &wit[start..start + wit[start..].find('}').unwrap()];
     let cases: Vec<&str> = variant.split(',').filter_map(|c| c.trim().split('(').next()).filter(|c| !c.is_empty()).collect();
-    assert_eq!(cases.len(), 24, "{cases:?}");
+    assert_eq!(cases.len(), 26, "{cases:?}");
     for case in cases {
         let kind = format!("\"kind\": \"{}\"", case.replace('-', "_"));
         assert!(golden.contains(&kind), "no golden case for WIT command {case}");

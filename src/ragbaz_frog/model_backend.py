@@ -157,6 +157,14 @@ class Backend:
                 expected_revision=row['revision'],status=workflow_status)
         return self.task_info(slug=slug)
 
+    def task_conflict(self, slug, conflicts_with, *, reason=None, remove=False):
+        row = self.client.task(self.workspace, slug)
+        if not row:
+            return dict(ok=False, error='task not found')
+        self.client.conflict(self.workspace, uuid.uuid4().hex,
+            task_id=slug, conflicts_with=conflicts_with, reason=reason, remove=remove)
+        return self.task_info(slug=slug)
+
     def task_dependency(self, slug, depends_on, *, remove=False):
         row = self.client.task(self.workspace, slug)
         if not row:
@@ -360,7 +368,7 @@ class Backend:
             if args.task_command == 'dependency':
                 return self.task_dependency(args.slug, args.depends_on_slug, remove=getattr(args, 'remove', False))
             if args.task_command == 'conflict':
-                raise ModelError('unsupported_operation', 'model tasks do not carry conflict edges; select --legacy-storage explicitly')
+                return self.task_conflict(args.slug, args.conflicts_with_slug, reason=getattr(args, 'reason', None), remove=getattr(args, 'remove', False))
             if args.task_command == 'verify':
                 return self.verify(args.slug,args.target)
             if args.task_command == 'claim':

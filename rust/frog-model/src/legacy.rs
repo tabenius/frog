@@ -28,6 +28,18 @@ pub fn prepare(connection: &Connection, workspace: &str, prefix: &str) -> Result
         "SELECT count(*) FROM tasks WHERE priority NOT IN ('p0','p1','p2','p3') OR workflow_status NOT IN ('idea','todo','blocked','in_progress','review','published','done','cancelled')",
         [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if unknown != 0 { return Err("legacy tasks contain unsupported priorities or statuses".into()); }
+    // Legacy conflicts are directional rows of a symmetric relation; the model stores
+    // each pair once in order. Older legacy schemas without the table have none.
+    let has_conflicts: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='task_conflicts')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let conflicts = if has_conflicts {
+        format!("SELECT '{workspace}' AS workspace_id,min(task_slug,conflicts_with_slug) AS task_id,\
+            max(task_slug,conflicts_with_slug) AS conflicts_with,max(reason) AS reason,min(created_at) AS created_at \
+            FROM main.task_conflicts WHERE task_slug!=conflicts_with_slug GROUP BY 2,3")
+    } else {
+        format!("SELECT '{workspace}' AS workspace_id,NULL AS task_id,NULL AS conflicts_with,NULL AS reason,NULL AS created_at WHERE 0")
+    };
     // Validated identifier grammar excludes quotes, so workspace is safe here.
     let sql = format!(r#"
         CREATE TEMP VIEW {prefix}schema AS SELECT 1 AS version;
@@ -48,6 +60,7 @@ pub fn prepare(connection: &Connection, workspace: &str, prefix: &str) -> Result
           SELECT '{workspace}' AS workspace_id,id AS sequence,CAST(id AS TEXT) AS operation_id,
             CASE WHEN task_slug IS NULL THEN 'repository' ELSE 'task' END AS entity_kind,
             COALESCE(task_slug,'') AS entity_id,kind,created_at FROM main.event_log;
+        CREATE TEMP VIEW {prefix}conflicts AS {conflicts};
     "#);
     connection.execute_batch(&sql).map_err(|e| e.to_string())
 }

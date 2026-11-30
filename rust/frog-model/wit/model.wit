@@ -30,6 +30,9 @@ interface types {
     record task-takeovers { task-id: string, limit: u32, after: option<string> }
     // Imported legacy history of a task, in order (0.4.0).
     record task-history { task-id: string, limit: u32, after: option<string> }
+    // Two tasks that must not be in progress at the same time (symmetric; 0.4.0).
+    record add-conflict { task-id: string, conflicts-with: string, reason: option<string> }
+    record remove-conflict { task-id: string, conflicts-with: string }
     variant command {
         register-repo(register-repo), create-task(create-task), claim-task(claim-task),
         transition-task(transition-task), cancel-task(cancel-task),
@@ -39,7 +42,8 @@ interface types {
         provider-import(provider-import), provider-outbox(provider-outbox),
         record-verification(record-verification), verifications(string),
         acquire-lock(acquire-lock), release-lock(release-lock), locks(locks-query),
-        take-over-task(take-over-task), task-takeovers(task-takeovers), task-history(task-history)
+        take-over-task(take-over-task), task-takeovers(task-takeovers), task-history(task-history),
+        add-conflict(add-conflict), remove-conflict(remove-conflict)
     }
     record request { workspace-id: string, actor: string, operation-id: string, command: command }
     variant parameter { null, text(string), integer(s64) }
