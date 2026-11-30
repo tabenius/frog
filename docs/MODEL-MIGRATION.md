@@ -489,6 +489,13 @@ modules, no WASI. WIT 0.3.0 exposes every Rust command (`take-over-task`,
 `unsupported-format` 409). The pure planner only returns `invalid`; hosts that
 execute plans use the same type for the rest. jco 1.42 looks imports up by
 unversioned names while its `.d.ts` declares versioned ones (the adapter passes
-both). Executing plans in D1 from the Worker (a JS counterpart of
-`d1::map_plan`), trusted execution context and a full importer remain follow-up
-implementation work.
+both).
+
+Plans now execute in D1 from the Worker (`rust/frog-model/edge/d1.js`): `mapPlan`
+reproduces `d1::map_plan` exactly and `execute` runs each plan as one
+`db.batch()`. `contracts/d1-parity.v1.json` (`tests/d1_parity.rs`) carries the
+schema, a 30-step scenario with native results and every golden batch; a fresh
+local D1 in workerd reproduces all of it (foreign keys enforced, integers bound
+faithfully). The native adapter's checks outside the plan (schema version,
+exclusive claim, completion fence), trusted execution context and a full importer
+remain follow-up implementation work.
