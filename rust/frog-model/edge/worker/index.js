@@ -8,6 +8,7 @@ import golden from "../../../../contracts/planner-golden.v2.json";
 import parity from "../../../../contracts/d1-parity.v1.json";
 import { execute, mapPlan } from "../d1.js";
 import { executeChecked } from "../host.js";
+import { createModelHandler } from "../server.js";
 import { loadPlanner } from "../planner.js";
 
 const modules = { "frog-model.core.wasm": core, "frog-model.core2.wasm": core2, "frog-model.core3.wasm": core3 };
@@ -77,6 +78,22 @@ async function hostChecks(db) {
   return { steps: checked, mismatches, concurrent: { applied, refused, assigned } };
 }
 
+// Local proof principals only: the token names who acts. A real host authenticates
+// (e.g. Cloudflare Access) and maps the identity to workspace roles the same way.
+const PRINCIPALS = {
+  "Bearer alice-token": { actor: "alice", workspaces: { alpha: "write" } },
+  "Bearer bob-token": { actor: "bob", workspaces: { alpha: "write" } },
+  "Bearer reader-token": { actor: "reader", workspaces: { alpha: "read" } },
+};
+const authenticate = (request) => PRINCIPALS[request.headers.get("Authorization")] ?? null;
+
+async function httpSetup(db) {
+  if (await db.prepare("SELECT 1 FROM sqlite_master WHERE name='frog_model_schema'").first()) return { error: "D1 is not empty" };
+  await db.batch(parity.schema.map((sql) => db.prepare(sql)));
+  await db.batch([...parity.seed.map((s) => db.prepare(s.sql).bind(...s.params)), db.prepare(parity.workspace.sql)]);
+  return { ok: true };
+}
+
 export default {
   async fetch(request, env) {
     planner ??= await loadPlanner(instantiate, (path) => modules[path]);
@@ -84,6 +101,8 @@ export default {
     if (url.pathname === "/plan" && request.method === "POST") return Response.json(planner.plan(await request.json()));
     if (url.pathname === "/d1-parity" && request.method === "POST") return Response.json(await d1Parity(env.DB));
     if (url.pathname === "/host-checks" && request.method === "POST") return Response.json(await hostChecks(env.HOST));
+    if (url.pathname === "/http-setup" && request.method === "POST") return Response.json(await httpSetup(env.HTTP));
+    if (url.pathname === "/health" || url.pathname.startsWith("/v1/")) return createModelHandler({ db: env.HTTP, planner, authenticate })(request);
     if (url.pathname === "/golden") {
       const results = golden.cases.map((c) => {
         const got = planner.plan(c.request);

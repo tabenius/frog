@@ -1,0 +1,670 @@
+{
+  "contract": "frog.model-trusted-context.v1",
+  "operations": [
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-1"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "expected_revision": 0,
+            "kind": "claim_task",
+            "task_id": "t-1"
+          },
+          "operation_id": "op-1",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "actor": "mallory",
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-2",
+        "workspace_id": "beta"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "expected_revision": 0,
+            "kind": "claim_task",
+            "task_id": "t-1"
+          },
+          "operation_id": "op-2",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 3,
+          "kind": "transition_task",
+          "status": "done",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-3"
+      },
+      "native": {
+        "error": "completion requires the fenced finish endpoint"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1,
+          "kind": "transition_task",
+          "status": "review",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-4"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "expected_revision": 1,
+            "kind": "transition_task",
+            "status": "review",
+            "task_id": "t-1"
+          },
+          "operation_id": "op-4",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1,
+          "kind": "record_verification",
+          "passed": true,
+          "target": "verify",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-5"
+      },
+      "native": {
+        "error": "verification receipts may only be written by the server runner"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_assignee": null,
+          "expected_revision": 1,
+          "kind": "take_over_task",
+          "lease_id": "l",
+          "reason": "r",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-6"
+      },
+      "native": {
+        "error": "administrative takeover is disabled on this host"
+      }
+    },
+    {
+      "allow_takeover": true,
+      "body": {
+        "command": {
+          "expected_assignee": null,
+          "expected_revision": 1,
+          "kind": "take_over_task",
+          "lease_id": "l",
+          "reason": "r",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-7"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "expected_assignee": null,
+            "expected_revision": 1,
+            "kind": "take_over_task",
+            "lease_id": "l",
+            "reason": "r",
+            "task_id": "t-1"
+          },
+          "operation_id": "op-7",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "actor": "mallory",
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-8"
+      },
+      "native": {
+        "error": "unknown field `actor`, expected `task_id` or `expected_revision`"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-9"
+      },
+      "native": {
+        "error": "missing field `expected_revision`"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": "zero",
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-10"
+      },
+      "native": {
+        "error": "invalid type: string \"zero\", expected u32"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "grant_admin"
+        },
+        "operation_id": "op-11"
+      },
+      "native": {
+        "error": "unknown variant `grant_admin`, expected one of `register_repo`, `create_task`, `add_dependency`, `remove_dependency`, `claim_task`, `take_over_task`, `task_takeovers`, `transition_task`, `cancel_task`, `edit_task`, `edit_task_fields`, `task_details`, `provider_import`, `provider_outbox`, `record_verification`, `verifications`, `acquire_lock`, `release_lock`, `locks`, `describe_task`, `board`, `repositories`, `events`"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        }
+      },
+      "native": {
+        "error": "invalid type: null, expected a string"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": -1,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-12"
+      },
+      "native": {
+        "error": "invalid value: integer `-1`, expected u32"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1.5,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-13"
+      },
+      "native": {
+        "error": "invalid type: floating point `1.5`, expected u32"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": true
+        },
+        "operation_id": "op-14"
+      },
+      "native": {
+        "error": "invalid type: boolean `true`, expected a string"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "create_task",
+          "priority": 300,
+          "repo_id": "r",
+          "task_id": "t",
+          "title": "T"
+        },
+        "operation_id": "op-15"
+      },
+      "native": {
+        "error": "invalid value: integer `300`, expected u8"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1,
+          "fields": {
+            "colour": "red",
+            "title": "x"
+          },
+          "kind": "edit_task_fields",
+          "task_id": "t"
+        },
+        "operation_id": "op-16"
+      },
+      "native": {
+        "error": "unknown field `colour`, expected one of `title`, `priority`, `repo_id`, `why`, `what_text`, `roi_note`"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1,
+          "fields": "all",
+          "kind": "edit_task_fields",
+          "task_id": "t"
+        },
+        "operation_id": "op-17"
+      },
+      "native": {
+        "error": "invalid type: string \"all\", expected struct TaskEditFields"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "board",
+          "limit": 10,
+          "repo_id": 5
+        },
+        "operation_id": "op-18"
+      },
+      "native": {
+        "error": "invalid type: integer `5`, expected a string"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 0,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-19"
+      },
+      "native": {
+        "error": "missing field `kind`"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "board",
+          "limit": 10
+        },
+        "operation_id": "op-20"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": null,
+            "kind": "board",
+            "limit": 10,
+            "repo_id": null
+          },
+          "operation_id": "op-20",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "initial_status": null,
+          "kind": "create_task",
+          "priority": 1,
+          "repo_id": "r",
+          "task_id": "t",
+          "title": "T"
+        },
+        "operation_id": "op-21"
+      },
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "kind": "create_task",
+            "priority": 1,
+            "repo_id": "r",
+            "task_id": "t",
+            "title": "T"
+          },
+          "operation_id": "op-21",
+          "workspace_id": "alpha"
+        }
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "kind": "acquire_lock",
+          "lease_id": "l",
+          "scope": "s",
+          "ttl_seconds": 4294967296
+        },
+        "operation_id": "op-22"
+      },
+      "native": {
+        "error": "invalid value: integer `4294967296`, expected u32"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 1,
+          "kind": "record_verification",
+          "passed": "yes",
+          "target": "x",
+          "task_id": "t"
+        },
+        "operation_id": "op-23"
+      },
+      "native": {
+        "error": "verification receipts may only be written by the server runner"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": [
+          1,
+          2
+        ],
+        "operation_id": "op-24"
+      },
+      "native": {
+        "error": "invalid type: integer `1`, expected variant identifier"
+      }
+    },
+    {
+      "allow_takeover": false,
+      "body": {
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": 5
+      },
+      "native": {
+        "error": "invalid type: integer `5`, expected a string"
+      }
+    }
+  ],
+  "principal": "local-client",
+  "reads": [
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": null,
+            "kind": "board",
+            "limit": 200,
+            "repo_id": null
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {},
+      "resource": "board"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": "t-1",
+            "kind": "board",
+            "limit": 10,
+            "repo_id": "git:abc"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "after": "t-1",
+        "limit": "10",
+        "repo": "git:abc"
+      },
+      "resource": "board"
+    },
+    {
+      "native": {
+        "error": "invalid limit"
+      },
+      "query": {
+        "limit": "ten"
+      },
+      "resource": "board"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "kind": "repositories",
+            "limit": 200
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {},
+      "resource": "repositories"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": "0",
+            "kind": "events",
+            "limit": 200
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {},
+      "resource": "events"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": "42",
+            "kind": "events",
+            "limit": 5
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "after": "42",
+        "limit": "5"
+      },
+      "resource": "events"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "kind": "describe_task",
+            "task_id": "t-1"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "task": "t-1"
+      },
+      "resource": "tasks"
+    },
+    {
+      "native": {
+        "error": "unsupported resource"
+      },
+      "query": {},
+      "resource": "tasks"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "kind": "task_details",
+            "task_id": "t-1"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "task": "t-1"
+      },
+      "resource": "task-details"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": null,
+            "kind": "task_takeovers",
+            "limit": 200,
+            "task_id": "t-1"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "task": "t-1"
+      },
+      "resource": "task-takeovers"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": null,
+            "kind": "provider_outbox",
+            "limit": 200,
+            "source": "github"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "source": "github"
+      },
+      "resource": "provider-outbox"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "kind": "verifications",
+            "task_id": "t-1"
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "task": "t-1"
+      },
+      "resource": "verifications"
+    },
+    {
+      "native": {
+        "request": {
+          "actor": "local-client",
+          "command": {
+            "after": "git:abc",
+            "kind": "locks",
+            "limit": 200
+          },
+          "operation_id": "read",
+          "workspace_id": "alpha"
+        }
+      },
+      "query": {
+        "after": "git:abc"
+      },
+      "resource": "locks"
+    },
+    {
+      "native": {
+        "error": "unsupported resource"
+      },
+      "query": {},
+      "resource": "secrets"
+    }
+  ]
+}

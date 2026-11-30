@@ -51,5 +51,25 @@ npm run worker:test   # the same in workerd, plus the D1 replay (local `wrangler
   its lease, schema versions 3 and 1. Plus a concurrency probe: one actor claiming two tasks
   at once gets exactly one.
 
-Not covered yet: trusted execution context (actor and workspace supplied by the host, not
-the request).
+- **`context.js`** is the trusted execution context. `trustedRequest(principal, workspace,
+  body)` builds the planner request the way the native server does (`operation_request`):
+  actor from the host's authenticated principal, workspace from the URL, only
+  `operation_id` and `command` from the body (identity fields there are ignored); the native
+  policy refusals (completion only via the fenced finish, receipts only from the runner,
+  takeover only when the host allows it); per-workspace roles (`read` / `write`). Commands are
+  validated strictly with serde's own messages (keys in sorted order, like serde_json), since
+  the generated bindings would silently drop unknown fields. `readRequest` mirrors the read
+  routes. The clock is the database's: no command carries time.
+- **`server.js`** `createModelHandler({db, planner, authenticate})`: the native HTTP API
+  (`/health`, `POST /v1/workspaces/{ws}/operations`, the read routes, `work-policy`) with
+  native statuses and `{error, code, reason}`; claims use the exclusive-claim check; the
+  runner-only routes (`verify`, `finish`, `work-handoff`) answer 501.
+- **Trusted-context contract.** `../../../contracts/trusted-context.v1.json` is generated from
+  the native server's `operation_request` / `read_request` (test `trusted_context_contract`);
+  `npm test` requires the edge to reproduce every request and message, and checks the command
+  table against `wit/model.wit`. `npm run worker:test` drives the HTTP API in workerd: 401s,
+  roles, an actor in the body ignored, the exclusive claim, every policy refusal, idempotency
+  and revision conflicts.
+
+The local proof Worker authenticates with fixed test tokens; a real host supplies
+`authenticate` (e.g. from Cloudflare Access) and its own principal-to-workspace roles.
