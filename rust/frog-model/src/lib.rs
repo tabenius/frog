@@ -288,6 +288,14 @@ const WROTE: &str = "EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1
 AND last_operation_id=?2)";
 const EDGE: &str = "EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 \
 AND task_id=?5 AND depends_on=?6)";
+// Guard both the insert and its change receipt with the same reachability test:
+// adding task -> depends_on is legal only when depends_on cannot already reach
+// task. The recursive CTE is scoped to the workspace, so cross-tenant edges can
+// never satisfy it.
+const DEPENDENCY_CYCLE_CTE: &str = "WITH RECURSIVE ancestors(task_id) AS (SELECT ?6 \
+UNION SELECT d.depends_on FROM frog_model_dependencies d JOIN ancestors a \
+ON d.workspace_id=?1 AND d.task_id=a.task_id)";
+const NO_DEPENDENCY_CYCLE: &str = "NOT EXISTS(SELECT 1 FROM ancestors WHERE task_id=?5)";
 
 /// Highest `?N` placeholder in a statement, ignoring quoted text. Hosts must
 /// bind exactly this many values, so the bound vector is sliced per statement
@@ -642,17 +650,34 @@ ON CONFLICT(workspace_id,task_id) DO NOTHING"),
             if task_id == depends_on {
                 return Err("a task cannot depend on itself".into());
             }
-            mutation(&request, Mutation {
-                entity: "INSERT INTO frog_model_dependencies(workspace_id,task_id,depends_on) \
+            let entity = format!(
+                "{DEPENDENCY_CYCLE_CTE} \
+INSERT INTO frog_model_dependencies(workspace_id,task_id,depends_on) \
 SELECT ?1,?5,?6 WHERE EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) \
 AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6) \
-ON CONFLICT(workspace_id,task_id,depends_on) DO NOTHING",
-                effect: json!(task_id), secondary: json!(depends_on), extras: Vec::new(),
-                precheck: Some(&format!("UPDATE frog_model_operations SET changed=1 WHERE {PENDING} AND NOT {EDGE} \
+AND {NO_DEPENDENCY_CYCLE} \
+ON CONFLICT(workspace_id,task_id,depends_on) DO NOTHING"
+            );
+            let precheck = format!(
+                "{DEPENDENCY_CYCLE_CTE} \
+UPDATE frog_model_operations SET changed=1 WHERE {PENDING} AND NOT {EDGE} \
+AND {NO_DEPENDENCY_CYCLE} \
 AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) \
-AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)")),
-                satisfied: EDGE, event: "task.dependency_added", entity_kind: "task",
-            })
+AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
+            );
+            mutation(
+                &request,
+                Mutation {
+                    entity: &entity,
+                    effect: json!(task_id),
+                    secondary: json!(depends_on),
+                    extras: Vec::new(),
+                    precheck: Some(&precheck),
+                    satisfied: EDGE,
+                    event: "task.dependency_added",
+                    entity_kind: "task",
+                },
+            )
         }
         Command::RemoveDependency {
             task_id,

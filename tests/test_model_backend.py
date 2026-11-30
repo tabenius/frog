@@ -16,6 +16,7 @@ class ModelBackendTests(unittest.TestCase):
         backend.client = Mock()
         backend.client.task_details.return_value = {}
         backend.client.provider_outbox.return_value = []
+        backend.client.locks.return_value = []
         return backend
 
     def test_settings_default_and_precedence(self):
@@ -177,6 +178,34 @@ class ModelBackendTests(unittest.TestCase):
         with self.assertRaises(model_client.ModelError):
             backend.claim(args)
         backend.client.claim_task.assert_not_called()
+
+    def test_claim_reuses_an_active_repo_lease_after_explicit_parking(self):
+        backend = self.backend()
+        row = {'id':'one','revision':3,'repository':'frog','status':'todo','priority':1,'assignee':None}
+        backend.client.task.return_value = row
+        backend.rows = Mock(return_value=[row])
+        backend.client.locks.return_value = [
+            {'scope':'frog','owner':'local-client','lease_id':'parked-lease'}]
+        args = SimpleNamespace(slug='one',agent='local-client',file=[],force=False,
+                               allow_parallel=False,lock_kind='exclusive')
+        result = backend.claim(args)
+        self.assertTrue(result['reused_lease'])
+        self.assertEqual(result['lease_id'], 'parked-lease')
+        backend.client.acquire_lock.assert_not_called()
+        backend.client.release_lock.assert_not_called()
+        self.assertEqual(backend.client.claim_task.call_args.kwargs['expected_revision'], 3)
+
+    def test_conflict_reason_from_server_reaches_the_caller(self):
+        client = model_client.ModelClient('http://localhost:9091/')
+        payload = {'schema':'frog.model.result.v1','kind':'mutation',
+            'items':[{'status':'conflict',
+                      'reason':'explicit pause or handoff is required before claiming another task'}]}
+        with patch.object(client, '_request', return_value=(409, payload)):
+            with self.assertRaises(model_client.ModelError) as caught:
+                client.write('alpha', 'op',
+                    {'kind':'claim_task','task_id':'one','expected_revision':0})
+        self.assertEqual(caught.exception.code, 'conflict')
+        self.assertIn('explicit pause or handoff', str(caught.exception))
 
     def test_takeover_passes_observed_owner_revision_and_fenced_lease(self):
         backend = self.backend()

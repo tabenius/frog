@@ -232,28 +232,36 @@ class Backend:
         other_work = [r for r in self.rows() if r['id'] != args.slug
                       and r.get('assignee') == 'local-client']
         pending_review = [r for r in other_work if r['status'] in ('review', 'published')]
+        locks = self.client.locks(self.workspace)
         # Review + exact lease release is an explicit, audited pause. Keep its
         # assignment/evidence intact without blocking unrelated new work forever.
-        leased = {lock['scope'] for lock in self.client.locks(self.workspace)
+        leased = {lock['scope'] for lock in locks
                   if lock['owner'] == 'local-client'} if pending_review else set()
+        # A parked task in this repository may leave its lease active. Reuse it
+        # instead of forcing a release/reacquire that would reject a fresh lease.
+        active_lease = next((lock for lock in locks
+            if lock.get('owner') == 'local-client' and lock.get('scope') == row['repository']), None)
         if self.client.native_work_parking(self.workspace) is not True and (
                 any(r['status'] == 'in_progress' for r in other_work) or any(
                 r['repository'] in leased for r in pending_review)):
             raise ModelError('conflict', 'finish or explicitly hand off the current model task first')
-        lease = uuid.uuid4().hex
-        self.client.acquire_lock(self.workspace, uuid.uuid4().hex,
-            scope=row['repository'], lease_id=lease, ttl_seconds=3600)
+        acquired = active_lease is None
+        lease = uuid.uuid4().hex if acquired else active_lease['lease_id']
+        if acquired:
+            self.client.acquire_lock(self.workspace, uuid.uuid4().hex,
+                scope=row['repository'], lease_id=lease, ttl_seconds=3600)
         try:
             self.client.claim_task(self.workspace, uuid.uuid4().hex,
                 task_id=args.slug, expected_revision=row['revision'])
         except ModelError:
-            try:
-                self.client.release_lock(self.workspace, uuid.uuid4().hex, scope=row['repository'], lease_id=lease)
-            except ModelError:
-                pass  # Preserve the original refusal; never release a replacement lease.
+            if acquired:
+                try:
+                    self.client.release_lock(self.workspace, uuid.uuid4().hex, scope=row['repository'], lease_id=lease)
+                except ModelError:
+                    pass  # Preserve the original refusal; never release a replacement lease.
             raise
         result = self.task_info(slug=args.slug)
-        result.update(lease_id=lease, scope=row['repository'])
+        result.update(lease_id=lease, scope=row['repository'], reused_lease=not acquired)
         return result
 
     def takeover(self, args):

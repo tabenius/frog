@@ -242,6 +242,32 @@ fn response(status: StatusCode, value: Value) -> Response<Full<Bytes>> {
         .body(Full::new(Bytes::from(value.to_string())))
         .unwrap()
 }
+/// Optional, explicit port override for isolated tests and alternate hosts.
+/// The default stays 127.0.0.1:9091; invalid values are refused, never coerced.
+fn listen_port(raw: Option<&str>) -> Result<u16, String> {
+    match raw {
+        None => Ok(9091),
+        Some(value) => value
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port > 0)
+            .ok_or_else(|| "FROG_MODEL_PORT must be 1-65535".into()),
+    }
+}
+/// A refused mutation is not a service outage. Keep the storage reason in the
+/// response so clients can distinguish a parked claim from a schema failure.
+fn refusal(code: &str, reason: &str) -> (StatusCode, Value) {
+    (
+        StatusCode::BAD_REQUEST,
+        json!({
+            "schema":"frog.model.v1",
+            "kind":"model_error",
+            "code":code,
+            "error":reason,
+            "reason":reason
+        }),
+    )
+}
 async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<Bytes>>, Infallible> {
     if req.uri().path() == "/health" {
         return Ok(response(
@@ -379,9 +405,13 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
                 value,
             )
         }
-        _ => response(
+        Ok(Err(error)) => {
+            let (status, value) = refusal("operation_refused", &error);
+            response(status, value)
+        }
+        Err(_) => response(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"storage operation failed"}),
+            json!({"error":"storage runner failed"}),
         ),
     })
 }
@@ -433,8 +463,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let allow_takeover = std::env::var("FROG_MODEL_ALLOW_TAKEOVER").as_deref() == Ok("1");
     let state = Arc::new((Mutex::new(conn), prefix, format!("Bearer {token}"), legacy, allow_takeover));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:9091").await?;
-    eprintln!("Frog model HTTP listening on 127.0.0.1:9091");
+    let port = listen_port(std::env::var("FROG_MODEL_PORT").ok().as_deref())?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    eprintln!("Frog model HTTP listening on 127.0.0.1:{port}");
     loop {
         let (stream, _) = listener.accept().await?;
         let state = state.clone();
@@ -455,6 +486,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_override_is_explicit_and_never_coerced() {
+        assert_eq!(listen_port(None).unwrap(), 9091);
+        assert_eq!(listen_port(Some("19091")).unwrap(), 19091);
+        for invalid in ["0", "65536", "http", ""] {
+            assert!(listen_port(Some(invalid)).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn storage_refusals_keep_the_exact_reason_for_clients() {
+        let (status, value) = refusal(
+            "operation_refused",
+            "explicit pause or handoff is required before claiming another task",
+        );
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(value["schema"], "frog.model.v1");
+        assert_eq!(value["kind"], "model_error");
+        assert_eq!(value["code"], "operation_refused");
+        assert_eq!(
+            value["reason"],
+            "explicit pause or handoff is required before claiming another task"
+        );
+        assert_eq!(value["error"], value["reason"]);
+    }
 
     fn fixture() -> State {
         let mut conn = Connection::open_in_memory().unwrap();
