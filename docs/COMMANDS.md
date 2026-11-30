@@ -239,6 +239,10 @@ Show workspace or repo-scoped task and lock summary
 
 - `--repo`
 
+Under the model contract this summary is assembled from model task and lease
+reads. It reports `files` as unrepresented rather than claiming an observed
+zero file count.
+
 ## `frog log`
 
 Show recent frog event log entries or follow them live
@@ -418,6 +422,9 @@ Acting-agent identity
 ### `frog agent whoami`
 
 Show the resolved acting agent + session
+
+Under the model contract the actor is the authenticated `local-client`; the
+result has `registered: false` because the model exposes no agent registry.
 
 
 ### `frog agent register`
@@ -886,6 +893,9 @@ Assign a task to an agent
 ## `frog lock`
 
 Acquire, inspect, renew, and release coordination locks
+
+Under the model contract leases are exclusive and fenced by an exact lease id;
+file, PID, force, reason and ETA metadata are refused rather than discarded.
 
 
 ### `frog lock check`

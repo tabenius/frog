@@ -41,6 +41,40 @@ Implemented foundations on this branch:
   `initial_status` to `idea` or `todo`; omission retains the existing `todo`
   JSON behavior. CLI/MCP `--workflow-status idea` and provider ideas stay ideas.
 
+### Model-first coordination commands
+
+The CLI and MCP adapters expose the coordination domain through the model
+contract without opening a legacy database:
+
+- `lock list|acquire|release|renew` operates on exact, time-bounded repository
+  leases. Model leases are exclusive; file, PID, force, reason and ETA metadata
+  are refused rather than silently discarded. Release and renewal name the
+  exact live fencing id.
+- `task claim` atomically acquires the repository lease and moves a `todo` task
+  to `in_progress` for the authenticated `local-client` actor. Direct
+  `--workflow-status in_progress` is refused: claim is the only start path.
+- `task status` accepts revision-checked `idea`, `todo`, `review`, `published`
+  and `cancelled` changes. Direct `done` is refused; `task finish` consumes a
+  fresh fenced verification result and the exact lease in one server write.
+  See [fenced-native-completion.md](fenced-native-completion.md).
+- `task pause|resume|handoff|takeover` park, resume and transfer work with
+  explicit reasons, observed revisions and exact leases. See
+  [native-work-handoff.md](native-work-handoff.md).
+- Top-level `frog status` reports workspace or repository task counts and
+  active leases from model reads. The model has no filesystem file registry,
+  so the JSON result names `files` in `unrepresented` instead of rendering an
+  observed zero.
+- `frog agent whoami` reports the model-authenticated actor (`local-client`)
+  and a stable session, with `registered: false` because the model has no
+  mutable agent registry.
+
+The shared MCP tool contract is versioned independently of the local registry.
+Version 1.1.0 adds read-only `frog_lock_list` and write annotations for lock,
+claim, status and finish tools. Hosts must honour those annotations; a tool
+marked writable must not be advertised as a read-only snapshot. Cross-repository
+copies of the shared artifact remain pinned by SHA-256 and must be synced
+explicitly.
+
 ### Idea schema upgrade and artifact versions
 
 Fresh staging databases use `sql/0005_idea_status.sql`, applied through the

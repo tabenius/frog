@@ -192,6 +192,19 @@ def _native_tool_specs() -> list[dict]:
             },
         },
         {
+            "name": "frog_task_status",
+            "description": "Read or change a task workflow status using the observed revision; done requires fenced task finish.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace": {"type": "string"},
+                    "slug": {"type": "string"},
+                    "workflow_status": {"type": "string"},
+                },
+                "required": ["slug"],
+            },
+        },
+        {
             "name": "frog_task_finish",
             "description": "Verify (affected build/test) then mark done, release locks, report unblocked dependents.",
             "inputSchema": {
@@ -477,6 +490,7 @@ def _with_conn(db_path: str, fn):
 
 _MODEL_TASK_COMMANDS = {
     "frog_task_claim": "claim",
+    "frog_task_status": "status",
     "frog_task_takeover": "takeover",
     "frog_task_takeovers": "takeovers",
     "frog_task_finish": "finish",
@@ -618,6 +632,14 @@ def _call_local(tool_name: str, arguments: dict, workspace: dict | None):
                 conn,
                 limit=int(arguments.get("limit", 20)),
                 repo_ref=arguments.get("repo_ref"),
+            )
+        if tool_name == "frog_task_status":
+            return store.task_set_status(
+                conn,
+                slug=arguments["slug"],
+                workflow_status=arguments.get("workflow_status"),
+                git_status=arguments.get("git_status"),
+                note=arguments.get("note"),
             )
         if tool_name == "frog_task_claim":
             return store.task_claim(

@@ -13,8 +13,13 @@ def contract() -> dict:
 
 def shared_specs() -> list[dict]:
     catalog = contract()
-    return [dict(copy.deepcopy(tool), annotations=dict(catalog["readAnnotations"]))
-            for tool in catalog["tools"]]
+    defaults = dict(catalog["readAnnotations"])
+    specs = []
+    for tool in catalog["tools"]:
+        spec = copy.deepcopy(tool)
+        annotations = spec.pop("annotations", defaults)
+        specs.append(dict(spec, annotations=dict(annotations)))
+    return specs
 
 
 def validate_arguments(name: str, args: object) -> None:
@@ -36,17 +41,27 @@ def validate_arguments(name: str, args: object) -> None:
         raise ValueError("missing required arguments")
     for key, value in args.items():
         rule = schema["properties"][key]
-        if rule["type"] == "string" and not isinstance(value, str):
-            raise ValueError(f"{key} must be a string")
-        if rule["type"] == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-            raise ValueError(f"{key} must be an integer")
+        declared = rule["type"]
+        types = declared if isinstance(declared, list) else [declared]
+        type_ok = (
+            ("string" in types and isinstance(value, str))
+            or ("boolean" in types and isinstance(value, bool))
+            or ("integer" in types and isinstance(value, int) and not isinstance(value, bool))
+            or ("array" in types and isinstance(value, list))
+        )
+        if not type_ok:
+            raise ValueError(f"{key} must be one of {', '.join(types)}")
+        if "array" in types:
+            item_type = rule.get("items", {}).get("type")
+            if item_type == "string" and not all(isinstance(item, str) for item in value):
+                raise ValueError(f"{key} must contain only strings")
         if "enum" in rule and value not in rule["enum"]:
             raise ValueError(f"unsupported {key}")
         if "minimum" in rule and value < rule["minimum"]:
             raise ValueError(f"{key} is too small")
         if "maximum" in rule and value > rule["maximum"]:
             raise ValueError(f"{key} is too large")
-        if rule.get("format") == "uuid":
+        if rule.get("format") == "uuid" and isinstance(value, str):
             parsed = uuid.UUID(value)
             if str(parsed) != value.lower() or (parsed.int not in (0, (1 << 128) - 1) and parsed.version not in range(1, 9)):
                 raise ValueError(f"invalid {key}")
