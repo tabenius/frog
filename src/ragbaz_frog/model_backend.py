@@ -2,11 +2,14 @@
 
 No SQL, filesystem state access or automatic legacy fallback. Unsupported
 legacy capabilities are explicit errors until the server contract grows.
+Box-local repository facts (whereis, targets, artifacts, units) are derived
+from this box's checkouts by model_local, never from shared or legacy state.
 """
 import json
 import os
 import uuid
 from pathlib import Path
+from . import model_local
 from .model_client import ModelClient, ModelError, read_token
 
 def settings(*, config_path=None, enabled=None, url=None, workspace=None, token_file=None, legacy_db=False):
@@ -34,7 +37,8 @@ def settings(*, config_path=None, enabled=None, url=None, workspace=None, token_
         'url': url or os.environ.get('FROG_MODEL_URL') or data.get('url') or data.get('model_server_url') or 'http://localhost:9091/',
         'workspace': workspace or os.environ.get('FROG_MODEL_WORKSPACE') or data.get('workspace', 'local'),
         'token_file': token_file or os.environ.get('FROG_MODEL_TOKEN_FILE') or (None if os.environ.get('FROG_MODEL_TOKEN') else data.get('token_file')),
-        'timeout': data.get('timeout_seconds', 15)}
+        'timeout': data.get('timeout_seconds', 15),
+        'config_path': config_path}
 
 class Backend:
     def __init__(self, options):
@@ -42,6 +46,7 @@ class Backend:
         self.client = ModelClient(options['url'], token=token, timeout=options['timeout'])
         self.workspace = options['workspace']
         self.url = options['url']
+        self.config_path = options.get('config_path')
 
     def close(self):
         pass
@@ -102,6 +107,10 @@ class Backend:
         repos = [dict(repo_path=r['id'], name=r['title'], repo_key=r['id'], units=[], actions=[], status='active', third_party=False)
             for r in rows]
         return dict(ok=True,repos=repos,root='model',tree={'name':'model','path':'model','dirs':[],'repos':repos},boxes=[],local_box=None)
+
+    def local_repos(self):
+        """Model repos joined with this box's checkouts (see model_local)."""
+        return model_local.LocalRepos(self.repo_tree_snapshot()['repos'], model_local.local_root(self.config_path))
 
     def task_list(self, conn=None, *, repo_ref=None, workflow_status=None, assigned_agent=None, include_done=False):
         rows = [self.task_row(row) for row in self.rows(repo_ref)]
@@ -438,4 +447,11 @@ class Backend:
             return self.agent_whoami(args)
         if args.command == 'repo' and args.repo_command == 'list':
             return {'ok':True,'repos':self.repo_tree_snapshot()['repos']}
+        if args.command == 'whereis':
+            return model_local.whereis(self.local_repos(), args.repo_key)
+        if args.command == 'repo' and args.repo_command in model_local.ACTIONS:
+            return model_local.repo_action(self.local_repos(), args.repo_ref, args.repo_command)
+        if args.command == 'unit':
+            return model_local.units(self.local_repos(), args.repo_ref,
+                all_repos=getattr(args, 'all_repos', False))
         raise ModelError('unsupported_operation',f'{args.command} operation is not supported by the model contract; select --legacy-storage explicitly')
