@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Golden planner fixtures: every WIT 0.2.0 command plus refusals, with the plan or
-error the native planner (`frog-model-plan`) produces. Written to
-contracts/planner-golden.v1.json; the Rust test and the generated-bindings checks
-(rust/frog-model/edge) must reproduce it exactly.
+"""Golden planner fixtures: every WIT 0.3.0 command plus refusals, with the plan or the
+typed error the native planner (`frog-model-plan`) produces. Written to
+contracts/planner-golden.v2.json; the Rust test and the generated-bindings checks
+(rust/frog-model/edge) must reproduce it exactly. Errors are {kind, message}: the pure
+planner only rejects requests, so its kind is always `invalid` (tests/planner_golden.rs
+checks that against frog_model::error_kind).
 
     scripts/planner_golden.py --update   # regenerate from the native planner
     scripts/planner_golden.py --check    # fail if the native planner drifted
@@ -13,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "contracts/planner-golden.v1.json"
+OUT = ROOT / "contracts/planner-golden.v2.json"
 CRATE = ROOT / "rust/frog-model"
 
 COMMANDS = [
@@ -42,12 +44,20 @@ COMMANDS = [
     ("acquire lock", {"kind": "acquire_lock", "scope": "git:abc123", "lease_id": "lease-1", "ttl_seconds": 3600}),
     ("release lock", {"kind": "release_lock", "scope": "git:abc123", "lease_id": "lease-1"}),
     ("locks", {"kind": "locks", "limit": 50, "after": None}),
+    ("take over", {"kind": "take_over_task", "task_id": "t-1", "expected_revision": 5, "expected_assignee": "agent-a",
+                   "lease_id": "lease-2", "reason": "stalled for two days"}),
+    ("take over, unassigned", {"kind": "take_over_task", "task_id": "t-1", "expected_revision": 5, "expected_assignee": None,
+                               "lease_id": "lease-2", "reason": "pick up"}),
+    ("takeover history", {"kind": "task_takeovers", "task_id": "t-1", "limit": 20, "after": None}),
     # refusals: the same message from both planners
     ("bad id", {"kind": "claim_task", "task_id": "has space", "expected_revision": 0}),
     ("empty title", {"kind": "register_repo", "repo_id": "git:abc123", "title": "  "}),
     ("bad status", {"kind": "transition_task", "task_id": "t-1", "expected_revision": 1, "status": "nope"}),
     ("zero limit", {"kind": "board", "repo_id": None, "limit": 0, "after": None}),
     ("bad priority", {"kind": "create_task", "repo_id": "git:abc123", "task_id": "t-9", "title": "x", "priority": 9}),
+    ("take over without reason", {"kind": "take_over_task", "task_id": "t-1", "expected_revision": 5, "expected_assignee": None,
+                                  "lease_id": "lease-2", "reason": ""}),
+    ("takeover history, zero limit", {"kind": "task_takeovers", "task_id": "t-1", "limit": 0, "after": None}),
 ]
 
 
@@ -57,7 +67,7 @@ def native(request: dict) -> dict:
     if run.returncode == 0:
         return {"plan": json.loads(run.stdout)}
     if run.returncode == 2:
-        return {"error": run.stderr.strip()}
+        return {"error": {"kind": "invalid", "message": run.stderr.strip()}}
     raise SystemExit(f"frog-model-plan failed: {run.stderr}")
 
 
@@ -66,7 +76,7 @@ def build() -> dict:
     for i, (name, command) in enumerate(COMMANDS):
         request = {"workspace_id": "golden", "actor": "fixture", "operation_id": f"op-{i:02d}", "command": command}
         cases.append({"name": name, "request": request, **native(request)})
-    return {"contract": "frog.planner-golden.v1", "wit": "frog:model@0.2.0", "cases": cases}
+    return {"contract": "frog.planner-golden.v2", "wit": "frog:model@0.3.0", "cases": cases}
 
 
 def main():

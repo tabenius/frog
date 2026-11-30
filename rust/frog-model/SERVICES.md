@@ -128,6 +128,7 @@ A failed request answers `{error, code, reason}`; `reason` is the model's own me
 |---|---|---|---|
 | `invalid` | 400 | The request is wrong; fix it | `IDs must be 1-120 ASCII identifier characters`, `invalid title`, `limit must be 1-200` |
 | `refused` | 409 | Valid, but the current state or policy forbids it (`frog_model::POLICY_REFUSALS`) | `explicit pause or handoff of current work is required` (another assigned task is neither paused nor handed off), `completion requires current runner evidence and exact live lease`, `dependency would create a cycle` |
+| `unsupported-format` | 409 | A data format version the model does not support without explicit migration | `unsupported data format 20200101-1; explicit migration to 20261020-3 required` |
 | `storage` | 503 | The store failed; `error` stays `storage operation failed`, `reason` adds the bounded SQLite detail | `atomic operation failed (database is locked)` |
 
 Planner errors are recognised by re-planning the request (deterministic, no storage);
@@ -135,4 +136,5 @@ anything unrecognised is reported as `storage`. A 409 that carries `items` inste
 `code` is an operation that did not change state (a precondition did not hold: unknown
 repository or task id, stale revision, taken lease) or an operation id reused for a
 different request. The Python client raises `ModelError` with code `invalid_request`,
-`refused` or `unavailable` and the reason as its message.
+`refused`, `unsupported_format` or `unavailable` and the reason as its message. The same
+kinds are the WIT 0.3.0 `model-error` cases returned by the planner component.

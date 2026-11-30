@@ -3,8 +3,8 @@ struct Component;
 impl exports::frog::model::planner::Guest for Component {
     fn plan_operation(
         input: frog::model::types::Request,
-    ) -> Result<frog::model::types::Plan, String> {
-        use frog::model::types::{Command, Parameter, Plan, Statement};
+    ) -> Result<frog::model::types::Plan, frog::model::types::ModelError> {
+        use frog::model::types::{Command, ModelError, Parameter, Plan, Statement};
         let command = match input.command {
             Command::RegisterRepo(value) => crate::Command::RegisterRepo {
                 repo_id: value.repo_id,
@@ -105,12 +105,30 @@ impl exports::frog::model::planner::Guest for Component {
                 limit: v.limit,
                 after: v.after,
             },
+            Command::TakeOverTask(v) => crate::Command::TakeOverTask {
+                task_id: v.task_id,
+                expected_revision: v.expected_revision,
+                expected_assignee: v.expected_assignee,
+                lease_id: v.lease_id,
+                reason: v.reason,
+            },
+            Command::TaskTakeovers(v) => crate::Command::TaskTakeovers {
+                task_id: v.task_id,
+                limit: v.limit,
+                after: v.after,
+            },
         };
-        let result = crate::plan(crate::Request {
+        let request = crate::Request {
             workspace_id: input.workspace_id,
             actor: input.actor,
             operation_id: input.operation_id,
             command,
+        };
+        let result = crate::plan(request.clone()).map_err(|message| match crate::error_kind(&request, &message) {
+            crate::ErrorKind::Invalid => ModelError::Invalid(message),
+            crate::ErrorKind::Refused => ModelError::Refused(message),
+            crate::ErrorKind::Storage => ModelError::Storage(message),
+            crate::ErrorKind::UnsupportedFormat => ModelError::UnsupportedFormat(message),
         });
         frog::model::tracing::counter(
             if result.is_ok() {

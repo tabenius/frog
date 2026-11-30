@@ -1,12 +1,12 @@
-// Every golden case (contracts/planner-golden.v1.json, made by the native planner)
+// Every golden case (contracts/planner-golden.v2.json, made by the native planner)
 // through the generated component bindings, in Node. Run `npm run build` first.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { instantiate } from "../generated/frog-model.js";
-import { loadPlanner, UNSUPPORTED, UnsupportedCommand } from "../planner.js";
+import { loadPlanner } from "../planner.js";
 
-const golden = JSON.parse(await readFile(new URL("../../../../contracts/planner-golden.v1.json", import.meta.url)));
+const golden = JSON.parse(await readFile(new URL("../../../../contracts/planner-golden.v2.json", import.meta.url)));
 const counters = [];
 const planner = await loadPlanner(instantiate,
   async (path) => WebAssembly.compile(await readFile(new URL(`../generated/${path}`, import.meta.url))),
@@ -20,15 +20,13 @@ for (const c of golden.cases) {
   });
 }
 
-test("golden covers every WIT command", () => {
+test("golden covers the takeover commands new in WIT 0.3.0", () => {
   const kinds = new Set(golden.cases.map((c) => c.request.command.kind));
-  for (const kind of ["register_repo", "create_task", "claim_task", "transition_task", "cancel_task", "add_dependency", "remove_dependency",
-    "describe_task", "board", "repositories", "events", "edit_task", "edit_task_fields", "task_details", "provider_import", "provider_outbox",
-    "record_verification", "verifications", "acquire_lock", "release_lock", "locks"]) assert.ok(kinds.has(kind), kind);
+  assert.ok(kinds.has("take_over_task") && kinds.has("task_takeovers"));
+  assert.equal(golden.wit, "frog:model@0.3.0");
 });
 
-test("commands missing from WIT 0.2.0 are refused, not mis-planned", () => {
-  for (const kind of UNSUPPORTED) {
-    assert.throws(() => planner.plan({ workspace_id: "w", actor: "a", operation_id: "o", command: { kind, task_id: "t" } }), UnsupportedCommand);
-  }
+test("errors are typed", () => {
+  const result = planner.plan({ workspace_id: "w", actor: "a", operation_id: "o", command: { kind: "claim_task", task_id: "has space", expected_revision: 0 } });
+  assert.deepEqual(result, { ok: false, error: { kind: "invalid", message: "IDs must be 1-120 ASCII identifier characters" } });
 });

@@ -2,14 +2,13 @@
 // speaking the same JSON as the native planner (`frog_model::plan`, `frog-model-plan`):
 //   request  {workspace_id, actor, operation_id, command: {kind: "claim_task", ...}}
 //   plan     {schema, read_only, result_kind, statements: [{sql, params}]}
-//   error    the planner's message string (WIT 0.2.0 errors are untyped strings)
+//   error    {kind, message}: kind is the WIT 0.3.0 model-error case (invalid, refused,
+//            storage, unsupported-format), the same as the model server's `code`
 // JSON shape validation (unknown fields, wrong types) stays with the host, as for the
 // native JSON entry point; this adapter maps names and values only.
 
 // Commands whose WIT case carries one scalar instead of a record.
 const SCALAR = { describe_task: "task_id", task_details: "task_id", verifications: "task_id", repositories: "limit" };
-// Rust commands that WIT frog:model@0.2.0 does not expose (yet).
-export const UNSUPPORTED = new Set(["take_over_task", "task_takeovers"]);
 
 const camel = (s) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
@@ -24,7 +23,6 @@ function record(value) {
 
 export function toWit(request) {
   const { kind, ...fields } = request.command;
-  if (UNSUPPORTED.has(kind)) throw new UnsupportedCommand(kind);
   const tag = kind.replace(/_/g, "-");
   const val = kind in SCALAR ? fields[SCALAR[kind]] : record(fields);
   return { workspaceId: request.workspace_id, actor: request.actor, operationId: request.operation_id, command: { tag, val } };
@@ -45,25 +43,21 @@ export function fromWit(plan) {
   };
 }
 
-export class UnsupportedCommand extends Error {
-  constructor(kind) { super(`${kind} is not in WIT frog:model@0.2.0`); this.kind = kind; }
-}
-
 // instantiate: the generated `instantiate`; getCoreModule(path) → WebAssembly.Module.
 export async function loadPlanner(instantiate, getCoreModule, { counter = () => {} } = {}) {
   // jco 1.42 declares versioned import names in the .d.ts but looks them up unversioned
   // in the JS; pass both so either generation works.
   const tracing = { counter }, types = {};
   const root = await instantiate(getCoreModule, {
-    "frog:model/tracing@0.2.0": tracing, "frog:model/tracing": tracing,
-    "frog:model/types@0.2.0": types, "frog:model/types": types,
+    "frog:model/tracing@0.3.0": tracing, "frog:model/tracing": tracing,
+    "frog:model/types@0.3.0": types, "frog:model/types": types,
   });
   return {
     plan(request) {
       try {
         return { ok: true, plan: fromWit(root.planner.planOperation(toWit(request))) };
       } catch (e) {
-        if (root._util.isComponentError(e)) return { ok: false, error: e.payload };
+        if (root._util.isComponentError(e)) return { ok: false, error: { kind: e.payload.tag, message: e.payload.val } };
         throw e;
       }
     },

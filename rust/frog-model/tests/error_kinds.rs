@@ -51,6 +51,13 @@ fn planner_validation_is_invalid() {
 }
 
 #[test]
+fn an_unsupported_data_format_is_its_own_kind() {
+    let error = frog_model::data_format::require_current("20200101-1").unwrap_err();
+    let kind = frog_model::error_kind(&request("a", "o", Command::Repositories { limit: 1 }), &error);
+    assert_eq!((kind, kind.code()), (ErrorKind::UnsupportedFormat, "unsupported-format"));
+}
+
+#[test]
 fn a_dependency_cycle_is_a_refusal_whatever_the_adapter() {
     assert_eq!(frog_model::error_kind(&request("a", "o", Command::AddDependency { task_id: "a".into(), depends_on: "b".into() }), "dependency would create a cycle"), ErrorKind::Refused);
 }
