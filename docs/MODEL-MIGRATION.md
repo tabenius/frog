@@ -333,7 +333,7 @@ files are not accepted as resumable success artifacts.
 | --- | --- | --- |
 | Data format `20261020-3` | Persisted export/manifest interpretation | Calendar validation, exact support check and explicit upgrade paths |
 | `frog.model.v1` | Request/plan API contract | Retain existing identifier while API-compatible |
-| `frog:model@0.2.0` | WIT package type/ABI contract | Optional initial create state changes the typed record; update bindings explicitly |
+| `frog:model@0.3.0` | WIT package type/ABI contract | 0.3.0 adds `take-over-task`/`task-takeovers` and typed `model-error` results (`invalid`, `refused`, `storage`, `unsupported-format`); 0.2.0 added the optional initial create state. Every change regenerates bindings explicitly |
 | SQL migration numbers | Ordered physical DB changes | Keep existing numbered migration history |
 | MCP catalog `1.0.0` | Tool names and input schema compatibility | Version independently of persisted data |
 
@@ -476,14 +476,19 @@ natively.
 Generated TS bindings now exist (`rust/frog-model/edge/`): a WASI-free component
 (`wasm32-unknown-unknown` + `wasm-tools component new`, importing only
 `frog:model/{types,tracing}`) transpiled by jco into JS glue and `.d.ts`
-bindings. `contracts/planner-golden.v1.json` (every WIT 0.2.0 command plus
-refusals, recorded from the native planner) is reproduced exactly by the native
-planner (`tests/planner_golden.rs`), by the generated bindings in Node and by the
-same bindings inside workerd (`npm run worker:test`): the glue runs in a Worker,
-with core modules imported as compiled modules, no WASI. Findings: WIT 0.2.0
-lacks `take_over_task` and `task_takeovers` (the adapter refuses them; adding
-them is a WIT contract change); jco 1.42 looks imports up by unversioned names
-while its `.d.ts` declares versioned ones (the adapter passes both). Executing
-plans in D1 from the Worker (a JS counterpart of `d1::map_plan`), typed WIT
-errors, trusted execution context and a full importer remain follow-up
+bindings. `contracts/planner-golden.v2.json` (every WIT 0.3.0 command plus
+refusals, recorded from the native planner, errors as `{kind, message}`) is
+reproduced exactly by the native planner (`tests/planner_golden.rs`, which also
+checks every WIT command has a case and each error's kind), by the generated
+bindings in Node and by the same bindings inside workerd (`npm run
+worker:test`): the glue runs in a Worker, with core modules imported as compiled
+modules, no WASI. WIT 0.3.0 exposes every Rust command (`take-over-task`,
+`task-takeovers` were missing from 0.2.0) and returns typed errors: the
+`model-error` variant mirrors `frog_model::ErrorKind` and the model server's
+`{code, reason}` (`invalid` 400, `refused` 409, `storage` 503,
+`unsupported-format` 409). The pure planner only returns `invalid`; hosts that
+execute plans use the same type for the rest. jco 1.42 looks imports up by
+unversioned names while its `.d.ts` declares versioned ones (the adapter passes
+both). Executing plans in D1 from the Worker (a JS counterpart of
+`d1::map_plan`), trusted execution context and a full importer remain follow-up
 implementation work.

@@ -664,7 +664,10 @@
       }
     },
     {
-      "error": "invalid board cursor",
+      "error": {
+        "kind": "invalid",
+        "message": "invalid board cursor"
+      },
       "name": "board, invalid cursor",
       "request": {
         "actor": "fixture",
@@ -1402,7 +1405,224 @@
       }
     },
     {
-      "error": "IDs must be 1-120 ASCII identifier characters",
+      "name": "take over",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58",
+              "fixture",
+              "t-1",
+              5,
+              "agent-a",
+              "lease-2"
+            ],
+            "sql": "UPDATE frog_model_tasks SET assignee=?4,revision=revision+1,last_operation_id=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),status_observed_at=CASE WHEN status='todo' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE status_observed_at END,status=CASE WHEN status='todo' THEN 'in_progress' ELSE status END WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND assignee IS ?7 AND assignee IS NOT ?4 AND status IN ('todo','in_progress','review','published') AND EXISTS(SELECT 1 FROM frog_model_locks l WHERE l.workspace_id=?1 AND l.scope=frog_model_tasks.repo_id AND l.owner=?4 AND l.lease_id=?8 AND l.expires_at>unixepoch()) AND NOT EXISTS(SELECT 1 FROM frog_model_locks l WHERE l.workspace_id=?1 AND l.expires_at>unixepoch() AND l.lease_id!=?8) AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on WHERE d.workspace_id=?1 AND d.task_id=?5 AND (p.status IS NULL OR p.status!='done')) AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58",
+              "fixture",
+              "t-1",
+              5,
+              "agent-a",
+              "lease-2",
+              "stalled for two days"
+            ],
+            "sql": "INSERT INTO frog_model_task_takeovers(workspace_id,operation_id,task_id,previous_assignee,assignee,actor,reason,revision) SELECT ?1,?2,?5,?7,?4,?4,?9,revision FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58",
+              "fixture",
+              "t-1",
+              5,
+              "agent-a",
+              "lease-2",
+              "stalled for two days",
+              "task.taken_over",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?10,?11,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-23",
+              "0b6fa758d2ed201fdd77be04d76bca8f3bb0193ff451abd28dacf79c1eda5e58"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_assignee": "agent-a",
+          "expected_revision": 5,
+          "kind": "take_over_task",
+          "lease_id": "lease-2",
+          "reason": "stalled for two days",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-23",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "take over, unassigned",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e",
+              "fixture",
+              "t-1",
+              5,
+              null,
+              "lease-2"
+            ],
+            "sql": "UPDATE frog_model_tasks SET assignee=?4,revision=revision+1,last_operation_id=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),status_observed_at=CASE WHEN status='todo' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE status_observed_at END,status=CASE WHEN status='todo' THEN 'in_progress' ELSE status END WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND assignee IS ?7 AND assignee IS NOT ?4 AND status IN ('todo','in_progress','review','published') AND EXISTS(SELECT 1 FROM frog_model_locks l WHERE l.workspace_id=?1 AND l.scope=frog_model_tasks.repo_id AND l.owner=?4 AND l.lease_id=?8 AND l.expires_at>unixepoch()) AND NOT EXISTS(SELECT 1 FROM frog_model_locks l WHERE l.workspace_id=?1 AND l.expires_at>unixepoch() AND l.lease_id!=?8) AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on WHERE d.workspace_id=?1 AND d.task_id=?5 AND (p.status IS NULL OR p.status!='done')) AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e",
+              "fixture",
+              "t-1",
+              5,
+              null,
+              "lease-2",
+              "pick up"
+            ],
+            "sql": "INSERT INTO frog_model_task_takeovers(workspace_id,operation_id,task_id,previous_assignee,assignee,actor,reason,revision) SELECT ?1,?2,?5,?7,?4,?4,?9,revision FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e",
+              "fixture",
+              "t-1",
+              5,
+              null,
+              "lease-2",
+              "pick up",
+              "task.taken_over",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?10,?11,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-24",
+              "ab057e873e15475113fad4cd34635f9374c8eb97d05dd11faa9d72f47760973e"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_assignee": null,
+          "expected_revision": 5,
+          "kind": "take_over_task",
+          "lease_id": "lease-2",
+          "reason": "pick up",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-24",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "takeover history",
+      "plan": {
+        "read_only": true,
+        "result_kind": "task_takeovers",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1",
+              null,
+              20
+            ],
+            "sql": "SELECT operation_id,task_id,previous_assignee,assignee,actor,reason,revision,changed_at FROM frog_model_task_takeovers WHERE workspace_id=?1 AND task_id=?2 AND (?3 IS NULL OR revision>CAST(?3 AS INTEGER)) ORDER BY revision LIMIT ?4"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "task_takeovers",
+          "limit": 20,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-25",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": {
+        "kind": "invalid",
+        "message": "IDs must be 1-120 ASCII identifier characters"
+      },
       "name": "bad id",
       "request": {
         "actor": "fixture",
@@ -1411,12 +1631,15 @@
           "kind": "claim_task",
           "task_id": "has space"
         },
-        "operation_id": "op-23",
+        "operation_id": "op-26",
         "workspace_id": "golden"
       }
     },
     {
-      "error": "invalid title",
+      "error": {
+        "kind": "invalid",
+        "message": "invalid title"
+      },
       "name": "empty title",
       "request": {
         "actor": "fixture",
@@ -1425,12 +1648,15 @@
           "repo_id": "git:abc123",
           "title": "  "
         },
-        "operation_id": "op-24",
+        "operation_id": "op-27",
         "workspace_id": "golden"
       }
     },
     {
-      "error": "transition requires idea, todo, review, published or done",
+      "error": {
+        "kind": "invalid",
+        "message": "transition requires idea, todo, review, published or done"
+      },
       "name": "bad status",
       "request": {
         "actor": "fixture",
@@ -1440,12 +1666,15 @@
           "status": "nope",
           "task_id": "t-1"
         },
-        "operation_id": "op-25",
+        "operation_id": "op-28",
         "workspace_id": "golden"
       }
     },
     {
-      "error": "limit must be 1-200",
+      "error": {
+        "kind": "invalid",
+        "message": "limit must be 1-200"
+      },
       "name": "zero limit",
       "request": {
         "actor": "fixture",
@@ -1455,12 +1684,15 @@
           "limit": 0,
           "repo_id": null
         },
-        "operation_id": "op-26",
+        "operation_id": "op-29",
         "workspace_id": "golden"
       }
     },
     {
-      "error": "priority must be 0-3",
+      "error": {
+        "kind": "invalid",
+        "message": "priority must be 0-3"
+      },
       "name": "bad priority",
       "request": {
         "actor": "fixture",
@@ -1471,11 +1703,49 @@
           "task_id": "t-9",
           "title": "x"
         },
-        "operation_id": "op-27",
+        "operation_id": "op-30",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": {
+        "kind": "invalid",
+        "message": "takeover reason must be 1-500 printable characters"
+      },
+      "name": "take over without reason",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_assignee": null,
+          "expected_revision": 5,
+          "kind": "take_over_task",
+          "lease_id": "lease-2",
+          "reason": "",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-31",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": {
+        "kind": "invalid",
+        "message": "limit must be 1-200"
+      },
+      "name": "takeover history, zero limit",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "task_takeovers",
+          "limit": 0,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-32",
         "workspace_id": "golden"
       }
     }
   ],
-  "contract": "frog.planner-golden.v1",
-  "wit": "frog:model@0.2.0"
+  "contract": "frog.planner-golden.v2",
+  "wit": "frog:model@0.3.0"
 }

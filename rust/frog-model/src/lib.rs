@@ -386,6 +386,8 @@ pub enum ErrorKind {
     Refused,
     /// The store failed (HTTP 503): retrying later may work.
     Storage,
+    /// A data format version the model does not support without explicit migration (HTTP 409).
+    UnsupportedFormat,
 }
 
 impl ErrorKind {
@@ -394,6 +396,7 @@ impl ErrorKind {
             ErrorKind::Invalid => "invalid",
             ErrorKind::Refused => "refused",
             ErrorKind::Storage => "storage",
+            ErrorKind::UnsupportedFormat => "unsupported-format",
         }
     }
 }
@@ -418,7 +421,9 @@ const ADAPTER_INVALID: &[&str] = &["unsupported parameter", "unsupported number"
 /// Classify an execution error for `request`. Planner validation errors are recognised
 /// by re-planning (deterministic, no storage); anything unrecognised is a storage failure.
 pub fn error_kind(request: &Request, error: &str) -> ErrorKind {
-    if POLICY_REFUSALS.contains(&error) {
+    if error.starts_with("unsupported data format ") {
+        ErrorKind::UnsupportedFormat  // data_format::require_current
+    } else if POLICY_REFUSALS.contains(&error) {
         ErrorKind::Refused
     } else if ADAPTER_INVALID.contains(&error) || plan(request.clone()).err().as_deref() == Some(error) {
         ErrorKind::Invalid
@@ -734,7 +739,8 @@ AND (?3 IS NULL OR revision>CAST(?3 AS INTEGER)) ORDER BY revision LIMIT ?4",
         Command::TakeOverTask { task_id, expected_revision, expected_assignee, lease_id, reason } => {
             id(task_id)?;
             id(lease_id)?;
-            title(reason)?;
+            // Same bounds as a title, but say what was wrong.
+            title(reason).map_err(|_| "takeover reason must be 1-500 printable characters".to_string())?;
             if let Some(previous) = expected_assignee { id(previous)?; }
             let mut plan = mutation(&request, Mutation {
                 entity: "UPDATE frog_model_tasks SET assignee=?4,revision=revision+1,last_operation_id=?2,\

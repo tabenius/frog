@@ -4,7 +4,7 @@ import { instantiate } from "../generated/frog-model.js";
 import core from "../generated/frog-model.core.wasm";
 import core2 from "../generated/frog-model.core2.wasm";
 import core3 from "../generated/frog-model.core3.wasm";
-import golden from "../../../../contracts/planner-golden.v1.json";
+import golden from "../../../../contracts/planner-golden.v2.json";
 import { loadPlanner } from "../planner.js";
 
 const modules = { "frog-model.core.wasm": core, "frog-model.core2.wasm": core2, "frog-model.core3.wasm": core3 };

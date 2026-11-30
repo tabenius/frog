@@ -36,6 +36,13 @@ class ErrorReasonTests(unittest.TestCase):
                 self.client.read("local", "board", {})
         self.assertEqual((e.exception.code, str(e.exception)), ("unavailable", "storage operation failed: atomic operation failed (database is locked)"))
 
+    def test_unsupported_data_formats(self):
+        reason = "unsupported data format 20200101-1; explicit migration to 20261020-3 required"
+        with reply(409, {"error": reason, "code": "unsupported-format", "reason": reason}):
+            with self.assertRaises(model_client.ModelError) as e:
+                self.write()
+        self.assertEqual((e.exception.code, str(e.exception)), ("unsupported_format", reason))
+
     def test_an_unchanged_operation_names_the_likely_causes(self):
         with reply(409, {**RESULT, "items": [{"status": "conflict"}]}):
             with self.assertRaises(model_client.ModelError) as e:
