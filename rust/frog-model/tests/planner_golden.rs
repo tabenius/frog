@@ -6,7 +6,7 @@ use serde_json::Value;
 #[test]
 fn native_planner_matches_the_golden_contract() {
     let golden: Value = serde_json::from_str(include_str!("../../../contracts/planner-golden.v2.json")).unwrap();
-    assert_eq!(golden["wit"], "frog:model@0.3.0");
+    assert_eq!(golden["wit"], "frog:model@0.4.0");
     let cases = golden["cases"].as_array().unwrap();
     assert!(cases.len() >= 30);
     for case in cases {
@@ -28,7 +28,7 @@ fn every_wit_command_has_a_golden_case() {
     let start = wit.find("variant command {").unwrap() + "variant command {".len();
     let variant = &wit[start..start + wit[start..].find('}').unwrap()];
     let cases: Vec<&str> = variant.split(',').filter_map(|c| c.trim().split('(').next()).filter(|c| !c.is_empty()).collect();
-    assert_eq!(cases.len(), 23, "{cases:?}");
+    assert_eq!(cases.len(), 26, "{cases:?}");
     for case in cases {
         let kind = format!("\"kind\": \"{}\"", case.replace('-', "_"));
         assert!(golden.contains(&kind), "no golden case for WIT command {case}");

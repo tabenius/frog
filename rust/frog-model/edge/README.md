@@ -1,6 +1,6 @@
 # frog-model edge bindings
 
-Generated TypeScript bindings for the `frog:model@0.3.0` planner (`../wit/model.wit`),
+Generated TypeScript bindings for the `frog:model@0.4.0` planner (`../wit/model.wit`),
 for an edge host such as a Cloudflare Worker, checked against the native planner.
 
 ```sh
@@ -59,7 +59,7 @@ npm run worker:test   # the same in workerd, plus the D1 replay (local `wrangler
   takeover only when the host allows it); per-workspace roles (`read` / `write`). Commands are
   validated strictly with serde's own messages (keys in sorted order, like serde_json), since
   the generated bindings would silently drop unknown fields. `readRequest` mirrors the read
-  routes. The clock is the database's: no command carries time.
+  routes (including `task-history`). The clock is the database's: no command carries time.
 - **`server.js`** `createModelHandler({db, planner, authenticate})`: the native HTTP API
   (`/health`, `POST /v1/workspaces/{ws}/operations`, the read routes, `work-policy`) with
   native statuses and `{error, code, reason}`; claims use the exclusive-claim check; the

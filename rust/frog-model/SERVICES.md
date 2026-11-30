@@ -61,8 +61,18 @@ host-created active lease owned by `local-client` with no competing lease; the
 model checks the observed assignee and revision, refuses terminal tasks and
 unsatisfied dependencies, records the change in `frog_model_task_takeovers`, and
 never invents review, publication or status-observation time.
-`frog task takeovers ID` reads that audit trail. Check for active work before
+`frog task takeovers ID` reads that audit trail. `frog task history ID` reads the task's
+history imported from legacy Frog (`frog_model_task_history`, `GET …/task-history?task=ID`,
+paged by `position`). Check for active work before
 using takeover: the model enforces coordination, not human inactivity.
+
+## Conflicts
+
+`frog task conflict ID OTHER [--reason …] [--remove]` records that two tasks must not be in
+progress at the same time (symmetric, stored once). While one is `in_progress` the other
+cannot be claimed and shows `blocked` on the board, with `conflicts` and
+`conflicts_in_progress` lists. Adding an existing pair, or removing a missing one, is
+idempotent; both endpoints must exist.
 
 ## Providers
 

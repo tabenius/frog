@@ -23,7 +23,7 @@ fn describe(error: rusqlite::Error) -> String {
 
 /// JSON-encoded list columns of this model. SQLite returns them as text; hosts
 /// must not have to know that, so the model's own adapters decode them.
-const JSON_LIST_COLUMNS: [&str; 3] = ["unmet_dependencies", "dependencies", "blocks"];
+const JSON_LIST_COLUMNS: [&str; 5] = ["unmet_dependencies", "dependencies", "blocks", "conflicts", "conflicts_in_progress"];
 
 /// Explicit, transactional native model v1 -> v2 upgrade. Foreign keys are
 /// disabled only during the owned table rebuild and checked before commit.

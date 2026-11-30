@@ -34,7 +34,7 @@ fn projection_executes_and_reconciles_core_rows_while_retaining_full_source() {
     let wal = std::fs::read(directory.path().join("source.db-wal")).unwrap();
     let result = project(&path,"explicit-workspace",Some(&snapshot)).unwrap();
     assert_eq!(result.schema,"frog.migration-projection.v1");
-    assert_eq!(result.data_format_version.to_string(),"20261107-6");
+    assert_eq!(result.data_format_version.to_string(),"20261130-3");
     assert_eq!(result.assessment.data_format_version.to_string(),"20261107-2");
     assert_eq!(result.workspace_id,"explicit-workspace");
     assert!(result.preservation.verified);
@@ -56,16 +56,17 @@ fn projection_executes_and_reconciles_core_rows_while_retaining_full_source() {
 }
 
 #[test]
-fn rejected_rows_are_explicit_and_never_changed_to_a_supported_status() {
+fn blocked_becomes_idea_and_rejected_rows_are_explicit() {
     let directory = tempdir().unwrap();
     let path = directory.path().join("source.db");
     let db = source(&path);
     db.execute_batch("UPDATE tasks SET workflow_status='blocked' WHERE slug='first';
         UPDATE tasks SET why=zeroblob(8) WHERE slug='second';").unwrap();
     let result = project(&path,"chosen",None).unwrap();
-    assert_eq!(result.model.tasks,0);
-    assert_eq!(result.model.skipped_tasks,2);
+    assert_eq!(result.model.tasks,1);  // `first` (blocked) is imported as idea
+    assert_eq!(result.model.skipped_tasks,1);  // `second` has an invalid value and stays archived
     assert_eq!(result.model.skipped_dependencies,1);
+    assert!(result.model.findings.iter().any(|f|f.code=="status_blocked_mapped_to_idea" && f.count==1));
     assert_eq!(result.model.findings.iter().filter(|f|f.table=="tasks").map(|f|f.count).sum::<u64>(),2);
     assert_eq!(result.preservation.rows,4);
     assert!(result.preservation.verified);

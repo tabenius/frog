@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub const DATA_FORMAT: &str = "20261107-6";
+/// Mapping identity of the projection: seed plans, task history and work state (20261130-1),
+/// repositories merged by identity, unscoped tasks, blocked → idea (20261130-3).
+pub const DATA_FORMAT: &str = "20261130-3";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

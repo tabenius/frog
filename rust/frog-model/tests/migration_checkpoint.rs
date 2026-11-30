@@ -32,13 +32,13 @@ fn durable_checkpoint_resumes_without_replay_or_source_writes() {
     let wal = std::fs::read(directory.path().join("source.db-wal")).unwrap();
     let staged = stage(&source_path, "chosen", &checkpoint).unwrap();
     assert_eq!(staged.schema, "frog.migration-checkpoint.v1");
-    assert_eq!(staged.data_format_version.to_string(), "20261107-7");
+    assert_eq!(staged.data_format_version.to_string(), "20261130-4");
     assert!(staged.checkpoint_verified);
     assert!(!staged.ready_to_apply);
     assert!(!staged.projection.ready_to_apply);
     assert!(!staged.projection.preservation.operational_parity);
-    assert_eq!(staged.projection.model.tasks, 1);
-    assert_eq!(staged.projection.model.skipped_tasks, 1);
+    assert_eq!(staged.projection.model.tasks, 2);  // its `blocked` task is imported as `idea`
+    assert_eq!(staged.projection.model.skipped_tasks, 0);
     let stored = std::fs::read(&checkpoint).unwrap();
     for _ in 0..2 {
         let resumed = resume(&source_path, "chosen", &checkpoint).unwrap();

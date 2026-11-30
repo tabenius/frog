@@ -882,10 +882,12 @@ fn board_pagination_is_keyset_stable_and_filtered() {
         "unmet_dependencies",
         "dependencies",
         "blocks",
+        "conflicts",
+        "conflicts_in_progress",
     ] {
         assert!(row.get(field).is_some(), "missing {field}");
     }
-    assert!(row.as_object().unwrap().len() <= 13);
+    assert!(row.as_object().unwrap().len() <= 15);
 }
 
 #[test]

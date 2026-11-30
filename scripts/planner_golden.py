@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Golden planner fixtures: every WIT 0.3.0 command plus refusals, with the plan or the
+"""Golden planner fixtures: every WIT 0.4.0 command plus refusals, with the plan or the
 typed error the native planner (`frog-model-plan`) produces. Written to
 contracts/planner-golden.v2.json; the Rust test and the generated-bindings checks
 (rust/frog-model/edge) must reproduce it exactly. Errors are {kind, message}: the pure
@@ -27,6 +27,9 @@ COMMANDS = [
     ("cancel", {"kind": "cancel_task", "task_id": "t-2", "expected_revision": 0}),
     ("add dependency", {"kind": "add_dependency", "task_id": "t-1", "depends_on": "t-2"}),
     ("remove dependency", {"kind": "remove_dependency", "task_id": "t-1", "depends_on": "t-2"}),
+    ("add conflict", {"kind": "add_conflict", "task_id": "t-2", "conflicts_with": "t-1", "reason": "same files"}),
+    ("add conflict, no reason", {"kind": "add_conflict", "task_id": "t-1", "conflicts_with": "t-3", "reason": None}),
+    ("remove conflict", {"kind": "remove_conflict", "task_id": "t-3", "conflicts_with": "t-1"}),
     ("describe", {"kind": "describe_task", "task_id": "t-1"}),
     ("board, all", {"kind": "board", "repo_id": None, "limit": 50, "after": None}),
     ("board, invalid cursor", {"kind": "board", "repo_id": "git:abc123", "limit": 10, "after": "t-1"}),
@@ -49,15 +52,19 @@ COMMANDS = [
     ("take over, unassigned", {"kind": "take_over_task", "task_id": "t-1", "expected_revision": 5, "expected_assignee": None,
                                "lease_id": "lease-2", "reason": "pick up"}),
     ("takeover history", {"kind": "task_takeovers", "task_id": "t-1", "limit": 20, "after": None}),
+    ("task history", {"kind": "task_history", "task_id": "t-1", "limit": 50, "after": None}),
+    ("task history, next page", {"kind": "task_history", "task_id": "t-1", "limit": 50, "after": "50"}),
     # refusals: the same message from both planners
     ("bad id", {"kind": "claim_task", "task_id": "has space", "expected_revision": 0}),
     ("empty title", {"kind": "register_repo", "repo_id": "git:abc123", "title": "  "}),
     ("bad status", {"kind": "transition_task", "task_id": "t-1", "expected_revision": 1, "status": "nope"}),
     ("zero limit", {"kind": "board", "repo_id": None, "limit": 0, "after": None}),
+    ("conflict with itself", {"kind": "add_conflict", "task_id": "t-1", "conflicts_with": "t-1", "reason": None}),
     ("bad priority", {"kind": "create_task", "repo_id": "git:abc123", "task_id": "t-9", "title": "x", "priority": 9}),
     ("take over without reason", {"kind": "take_over_task", "task_id": "t-1", "expected_revision": 5, "expected_assignee": None,
                                   "lease_id": "lease-2", "reason": ""}),
     ("takeover history, zero limit", {"kind": "task_takeovers", "task_id": "t-1", "limit": 0, "after": None}),
+    ("task history, bad cursor", {"kind": "task_history", "task_id": "t-1", "limit": 10, "after": "later"}),
 ]
 
 
@@ -76,7 +83,7 @@ def build() -> dict:
     for i, (name, command) in enumerate(COMMANDS):
         request = {"workspace_id": "golden", "actor": "fixture", "operation_id": f"op-{i:02d}", "command": command}
         cases.append({"name": name, "request": request, **native(request)})
-    return {"contract": "frog.planner-golden.v2", "wit": "frog:model@0.3.0", "cases": cases}
+    return {"contract": "frog.planner-golden.v2", "wit": "frog:model@0.4.0", "cases": cases}
 
 
 def main():

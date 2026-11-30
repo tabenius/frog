@@ -2214,6 +2214,8 @@ def build_parser() -> argparse.ArgumentParser:
     takeover.add_argument("--agent")
     takeovers = task_sub.add_parser("takeovers", help="Read model task takeover audit history")
     takeovers.add_argument("slug")
+    history = task_sub.add_parser("history", help="Read a task's history imported from legacy Frog (model backend)")
+    history.add_argument("slug")
     for action in ("pause", "resume", "handoff"):
         parking = task_sub.add_parser(action, help="Explicit audited model work parking; never implicit reassignment")
         parking.add_argument("slug")
@@ -3008,7 +3010,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.unit_command == "list":
                 return _emit(_payload_with_view(store.unit_list(conn, repo_ref=args.repo_ref), args), args.json)
         if args.command == "task":
-            if args.task_command in ("takeover", "takeovers", "pause", "resume", "handoff"):
+            if args.task_command in ("takeover", "takeovers", "history", "pause", "resume", "handoff"):
                 return _emit({"ok": False, "error": "task takeover/audit requires the model backend"}, args.json)
             if args.task_command == "create":
                 return _emit(

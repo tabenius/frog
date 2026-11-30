@@ -63,7 +63,9 @@ mapping/schema generation. The optional create-state field changes the typed
 WIT record, so its package advances to `frog:model@0.2.0`; JSON request defaults
 and the existing `frog.model.v1` identifier remain compatible.
 
-**A comprehensive operational importer and cutover command are not implemented yet.**
+**The importer is complete through an explicit apply into a new database**
+(`frog-model-migrate apply`, below). Cutover itself (pausing legacy writers and
+pointing the server at the applied database) stays a deliberate operator step.
 `legacy.rs` is a limited live adapter, using TEMP views and zero-valued read
 revisions. It supports create/dependency writes, not legacy claim/finish.
 Neither those views nor successful planner builds establish migration parity.
@@ -266,12 +268,114 @@ An existing operational destination is never overwritten or replayed into.
 `operational_model_populated` reports whether any supported repo/task rows were
 inserted, and `model.fields_verified` covers those projected fields only.
 `ready_to_apply` and whole-source `preservation.operational_parity` remain false:
-history, leases, additional relationships and unsupported vocabulary still need
-runtime contracts. Missing projected dependency edges are explicitly reported;
+leases, additional relationships and unsupported vocabulary still need runtime
+contracts. Missing projected dependency edges are explicitly reported;
 the disposable result must not be treated as an authoritative readiness view.
 Operational apply and resumable cutover require full parity and a writer pause.
 Source/destination limits remain the same; source seeds and reconciliation
 working buffers require additional process memory.
+
+### Task history (projection `20261130-1`, checkpoint `20261130-2`)
+
+Legacy task history is imported into `frog_model_task_history` (additive
+service migration `0007`): every `task_status_history` row and every `event_log`
+row that names a task, for the projected tasks. Per task, rows are ordered by
+normalized UTC time, then source (status history before the event log at the same
+instant), then source row, and numbered `position` from 1. Each row keeps its
+legacy `source` and `source_row`, kind, actor, status values, summary, note,
+payload and origin box/host. `frog_migration_history_import` (owned migration
+schema `0008`) records the source snapshot, mapping version, importer actor and
+row count. Reconciliation reads every imported row back and compares a typed
+fingerprint with the source rows (`model.history_source_sha256` /
+`history_destination_sha256`), checks contiguous positions and the provenance
+row, and the checkpoint fingerprint covers the table, so `resume` refuses an
+altered history row. Reports carry counts and digests only.
+
+Not imported, reported as findings: history of tasks that were not projected
+(`history_task_not_projected`), rows with an invalid timestamp
+(`history_timestamp_invalid`) and event-log rows without a task
+(`event_without_task_archive_only`; they stay in the preservation archive). On the
+2026-11-30 snapshot of the live legacy database: 1,442 history rows imported,
+729 skipped because their tasks are not projected yet (mostly repository identity
+collisions), 8,055 global events archive-only.
+
+The model reads history with the `task_history` command (WIT `frog:model@0.4.0`,
+`GET /v1/workspaces/{ws}/task-history?task=…`, `frog task history SLUG`), paged by
+`position`.
+
+### Work state
+
+- **Conflicts** are now a model concept (additive service migration `0009`,
+  `frog_model_conflicts`): symmetric, stored once as the ordered pair, created and
+  removed with `add_conflict` / `remove_conflict` (WIT 0.4.0, `frog task conflict`
+  in model mode), with `task.conflict_added/_removed` events. As in legacy
+  `task_next`, a task cannot be claimed while a task it conflicts with is
+  `in_progress`, and the board shows it `blocked` with `conflicts` and
+  `conflicts_in_progress` lists. The live legacy adapter maps `task_conflicts`
+  into the same view. The importer brings legacy conflicts in as canonical pairs
+  (both directions merged: earliest time, first given reason), verified by
+  fingerprint with provenance in `frog_migration_conflict_import`; self-conflicts
+  and pairs with an unprojected task are findings.
+- **Assignments**: every `task_assignments` row becomes task history (source
+  `legacy.task_assignments`, actor = agent, `{"active": …}`, notes). An active
+  assignment that differs from the imported assignee, or several active ones,
+  are findings.
+- **Locks are never imported as model leases**: a model lease needs a lease id its
+  holder knows. An active legacy lock is the finding `active_lock_blocks_cutover`
+  (a legacy writer is still working: pause writers and wait for release before a
+  cutover snapshot); released locks stay in the archive (`lock_history_archive_only`).
+
+### Identity rules (projection `20261130-3`)
+
+- **One model repository per git identity** (`repo_key`): legacy Frog registered
+  subfolders (including `node_modules` packages) and clones of a repository as
+  separate rows. All rows with one key become one repository; the shortest path is
+  the root and names it; a merged group spans its members' normalized times (a
+  single path keeps its seed unchanged); every path is recorded in
+  `frog_migration_repo_aliases` (`repository_paths_merged`).
+- **Tasks without a repository** go to `legacy:unscoped` ("Unscoped (legacy)"),
+  the id the live model already uses (`task_repository_unscoped`).
+- **`blocked` becomes `idea`**: the model has no manual block, and `idea` cannot be
+  claimed, where `todo` could (`status_blocked_mapped_to_idea`).
+- `informs` / `supersedes` dependency relations have no scheduling meaning in the
+  model and stay in the archive (`dependency_relation_not_supported`).
+
+On the 2026-11-30 snapshot of the live legacy database every row maps: 38
+repositories (167 paths merged), 240 of 240 tasks, 44 dependencies, 20 conflicts,
+2,404 history rows; archive-only: 8,055 global events, 269 released locks, 2
+relations.
+
+## Explicit apply into a new model database
+
+```bash
+frog-model-migrate apply --source /explicit/reviewed-source.db --workspace local \
+  --checkpoint /explicit/staging.db --target /explicit/new/model.db
+```
+
+`apply` (`frog.migration-apply.v1`, data `20261130-5`) re-verifies the checkpoint
+against the reviewed source (`resume`; a changed checkpoint or source is refused and
+nothing is written), builds the target with exactly the schema the model server
+creates on start, copies every operational `frog_model_*` table in one transaction
+(foreign keys checked as a whole), compares per-table typed fingerprints, retitles
+the workspace "Imported from legacy Frog", records `frog_migration_applied`, writes
+the target exclusively (never an existing file or symlink; mode 0600) and verifies
+the persisted file (integrity, foreign keys, schema v2, every table). Sizes are
+bounded by the staging limits, so one transaction suffices; larger sources need the
+batched variant of phase 4.
+
+The report lists `documented` findings (the rules above, archive-only data) and
+`blockers`: every other finding that affects rows, including codes this build does
+not know. `ready_for_cutover` is true only without blockers. An active legacy lock
+(`active_lock_blocks_cutover`) is always a blocker: pause writers first.
+
+Cutover steps (also in the report): pause every legacy writer and confirm no legacy
+lock is active; take a final snapshot; stage, resume and apply on it into a new
+target; stop `frog-model`, set `FROG_MODEL_DB_PATH` to the target explicitly, start
+it and verify reads; keep snapshot, checkpoint, target and report for rollback.
+
+Verified on the 2026-11-30 snapshot: target verified, no blockers; this branch's
+server served it in an isolated network namespace and the CLI read the task list and
+a task's 45 history entries.
 
 ## Durable staging checkpoints and read-only resume
 
