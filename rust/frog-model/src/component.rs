@@ -117,6 +117,11 @@ impl exports::frog::model::planner::Guest for Component {
                 limit: v.limit,
                 after: v.after,
             },
+            Command::TaskHistory(v) => crate::Command::TaskHistory {
+                task_id: v.task_id,
+                limit: v.limit,
+                after: v.after,
+            },
         };
         let request = crate::Request {
             workspace_id: input.workspace_id,

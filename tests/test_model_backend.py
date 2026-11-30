@@ -303,6 +303,14 @@ class ModelBackendTests(unittest.TestCase):
             self.assertEqual(len(client.task_takeovers('alpha','one')),201)
             self.assertEqual(read.call_args.args[2]['after'],200)
 
+    def test_task_history_pages_by_position(self):
+        client = model_client.ModelClient('http://localhost:9091/')
+        first = [{'position':i+1} for i in range(200)]
+        with patch.object(client,'read',side_effect=[{'items':first},{'items':[{'position':201}]}]) as read:
+            self.assertEqual(len(client.task_history('alpha','one')),201)
+            self.assertEqual(read.call_args.args[1],'task-history')
+            self.assertEqual(read.call_args.args[2],{'task':'one','limit':200,'after':200})
+
     def test_mcp_lifecycle_tools_route_to_model_dispatch(self):
         backend = self.backend()
         backend.dispatch = Mock(return_value={'ok':True})

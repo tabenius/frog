@@ -2,7 +2,7 @@
 // speaking the same JSON as the native planner (`frog_model::plan`, `frog-model-plan`):
 //   request  {workspace_id, actor, operation_id, command: {kind: "claim_task", ...}}
 //   plan     {schema, read_only, result_kind, statements: [{sql, params}]}
-//   error    {kind, message}: kind is the WIT 0.3.0 model-error case (invalid, refused,
+//   error    {kind, message}: kind is the WIT model-error case (invalid, refused,
 //            storage, unsupported-format), the same as the model server's `code`
 // JSON shape validation (unknown fields, wrong types) stays with the host, as for the
 // native JSON entry point; this adapter maps names and values only.
@@ -49,8 +49,8 @@ export async function loadPlanner(instantiate, getCoreModule, { counter = () => 
   // in the JS; pass both so either generation works.
   const tracing = { counter }, types = {};
   const root = await instantiate(getCoreModule, {
-    "frog:model/tracing@0.3.0": tracing, "frog:model/tracing": tracing,
-    "frog:model/types@0.3.0": types, "frog:model/types": types,
+    "frog:model/tracing@0.4.0": tracing, "frog:model/tracing": tracing,
+    "frog:model/types@0.4.0": types, "frog:model/types": types,
   });
   return {
     plan(request) {

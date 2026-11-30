@@ -379,6 +379,8 @@ class Backend:
                 return self.takeover(args)
             if args.task_command == 'takeovers':
                 return dict(ok=True, takeovers=self.client.task_takeovers(self.workspace, args.slug))
+            if args.task_command == 'history':
+                return dict(ok=True, history=self.client.task_history(self.workspace, args.slug))
             if args.task_command == 'finish':
                 return self.finish(args)
             if args.task_command == 'status':

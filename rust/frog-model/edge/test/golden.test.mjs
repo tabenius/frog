@@ -23,7 +23,7 @@ for (const c of golden.cases) {
 test("golden covers the takeover commands new in WIT 0.3.0", () => {
   const kinds = new Set(golden.cases.map((c) => c.request.command.kind));
   assert.ok(kinds.has("take_over_task") && kinds.has("task_takeovers"));
-  assert.equal(golden.wit, "frog:model@0.3.0");
+  assert.equal(golden.wit, "frog:model@0.4.0");
 });
 
 test("errors are typed", () => {

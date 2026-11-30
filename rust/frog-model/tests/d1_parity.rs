@@ -101,6 +101,7 @@ fn scenario() -> Vec<(&'static str, Value)> {
         ("bob", json!({"kind":"acquire_lock","scope":"repo","lease_id":"lease-2","ttl_seconds":600})),
         ("bob", json!({"kind":"take_over_task","task_id":"two","expected_revision":4,"expected_assignee":"alice","lease_id":"lease-2","reason":"stalled"})),
         ("bob", json!({"kind":"task_takeovers","task_id":"two","limit":10,"after":null})),
+        ("bob", json!({"kind":"task_history","task_id":"two","limit":10,"after":null})),
         ("bob", json!({"kind":"locks","limit":50,"after":null})),
         ("bob", json!({"kind":"release_lock","scope":"repo","lease_id":"lease-2"})),
         ("bob", json!({"kind":"remove_dependency","task_id":"one","depends_on":"two"})),

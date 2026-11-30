@@ -46,6 +46,7 @@ fn read_request(workspace: &str, resource: &str, query: &std::collections::HashM
         "tasks" => query.get("task").map(|task| json!({"kind":"describe_task","task_id":task})),
         "task-details" => query.get("task").map(|task|json!({"kind":"task_details","task_id":task})),
         "task-takeovers" => query.get("task").map(|task|json!({"kind":"task_takeovers","task_id":task,"limit":limit,"after":query.get("after")})),
+        "task-history" => query.get("task").map(|task|json!({"kind":"task_history","task_id":task,"limit":limit,"after":query.get("after")})),
         "provider-outbox" => query.get("source").map(|source|json!({"kind":"provider_outbox","source":source,"limit":limit,"after":query.get("after")})),
         "verifications" => query.get("task").map(|task|json!({"kind":"verifications","task_id":task})),
         "locks" => Some(json!({"kind":"locks","limit":limit,"after":query.get("after")})),
@@ -522,7 +523,7 @@ mod tests {
             ("board", vec![]), ("board", vec![("repo","git:abc"),("after","t-1"),("limit","10")]), ("board", vec![("limit","ten")]),
             ("repositories", vec![]), ("events", vec![]), ("events", vec![("after","42"),("limit","5")]),
             ("tasks", vec![("task","t-1")]), ("tasks", vec![]), ("task-details", vec![("task","t-1")]),
-            ("task-takeovers", vec![("task","t-1")]), ("provider-outbox", vec![("source","github")]),
+            ("task-takeovers", vec![("task","t-1")]), ("task-history", vec![("task","t-1"),("after","3"),("limit","50")]), ("provider-outbox", vec![("source","github")]),
             ("verifications", vec![("task","t-1")]), ("locks", vec![("after","git:abc")]), ("secrets", vec![]),
         ];
         let contract = json!({

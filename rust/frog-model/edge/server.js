@@ -2,7 +2,7 @@
 //   GET  /health
 //   POST /v1/workspaces/{workspace}/operations   {operation_id, command}
 //   GET  /v1/workspaces/{workspace}/{board|repositories|events|tasks|task-details|
-//        task-takeovers|provider-outbox|verifications|locks|work-policy}
+//        task-takeovers|task-history|provider-outbox|verifications|locks|work-policy}
 // Identity is trusted context: `authenticate(request)` (the host's: Cloudflare Access,
 // a token map, ...) returns a principal {actor, workspaces: {[id]: "read" | "write"}} or
 // null; the body never supplies it. Claims run with the exclusive-claim check. The

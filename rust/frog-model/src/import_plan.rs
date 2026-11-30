@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub const DATA_FORMAT: &str = "20261107-6";
+/// Mapping identity of the projection: seed plans and, since 20261130-1, task history.
+pub const DATA_FORMAT: &str = "20261130-1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

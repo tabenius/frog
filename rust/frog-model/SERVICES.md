@@ -61,7 +61,9 @@ host-created active lease owned by `local-client` with no competing lease; the
 model checks the observed assignee and revision, refuses terminal tasks and
 unsatisfied dependencies, records the change in `frog_model_task_takeovers`, and
 never invents review, publication or status-observation time.
-`frog task takeovers ID` reads that audit trail. Check for active work before
+`frog task takeovers ID` reads that audit trail. `frog task history ID` reads the task's
+history imported from legacy Frog (`frog_model_task_history`, `GET …/task-history?task=ID`,
+paged by `position`). Check for active work before
 using takeover: the model enforces coordination, not human inactivity.
 
 ## Providers

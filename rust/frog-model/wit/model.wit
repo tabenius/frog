@@ -1,4 +1,4 @@
-package frog:model@0.3.0;
+package frog:model@0.4.0;
 
 interface types {
     record register-repo { repo-id: string, title: string }
@@ -28,6 +28,8 @@ interface types {
     // Take over another actor's task with the destination repo's exact lease (0.3.0).
     record take-over-task { task-id: string, expected-revision: u32, expected-assignee: option<string>, lease-id: string, reason: string }
     record task-takeovers { task-id: string, limit: u32, after: option<string> }
+    // Imported legacy history of a task, in order (0.4.0).
+    record task-history { task-id: string, limit: u32, after: option<string> }
     variant command {
         register-repo(register-repo), create-task(create-task), claim-task(claim-task),
         transition-task(transition-task), cancel-task(cancel-task),
@@ -37,7 +39,7 @@ interface types {
         provider-import(provider-import), provider-outbox(provider-outbox),
         record-verification(record-verification), verifications(string),
         acquire-lock(acquire-lock), release-lock(release-lock), locks(locks-query),
-        take-over-task(take-over-task), task-takeovers(task-takeovers)
+        take-over-task(take-over-task), task-takeovers(task-takeovers), task-history(task-history)
     }
     record request { workspace-id: string, actor: string, operation-id: string, command: command }
     variant parameter { null, text(string), integer(s64) }

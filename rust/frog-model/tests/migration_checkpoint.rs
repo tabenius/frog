@@ -32,7 +32,7 @@ fn durable_checkpoint_resumes_without_replay_or_source_writes() {
     let wal = std::fs::read(directory.path().join("source.db-wal")).unwrap();
     let staged = stage(&source_path, "chosen", &checkpoint).unwrap();
     assert_eq!(staged.schema, "frog.migration-checkpoint.v1");
-    assert_eq!(staged.data_format_version.to_string(), "20261107-7");
+    assert_eq!(staged.data_format_version.to_string(), "20261130-2");
     assert!(staged.checkpoint_verified);
     assert!(!staged.ready_to_apply);
     assert!(!staged.projection.ready_to_apply);

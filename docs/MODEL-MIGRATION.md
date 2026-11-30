@@ -266,12 +266,40 @@ An existing operational destination is never overwritten or replayed into.
 `operational_model_populated` reports whether any supported repo/task rows were
 inserted, and `model.fields_verified` covers those projected fields only.
 `ready_to_apply` and whole-source `preservation.operational_parity` remain false:
-history, leases, additional relationships and unsupported vocabulary still need
-runtime contracts. Missing projected dependency edges are explicitly reported;
+leases, additional relationships and unsupported vocabulary still need runtime
+contracts. Missing projected dependency edges are explicitly reported;
 the disposable result must not be treated as an authoritative readiness view.
 Operational apply and resumable cutover require full parity and a writer pause.
 Source/destination limits remain the same; source seeds and reconciliation
 working buffers require additional process memory.
+
+### Task history (projection `20261130-1`, checkpoint `20261130-2`)
+
+Legacy task history is imported into `frog_model_task_history` (additive
+service migration `0007`): every `task_status_history` row and every `event_log`
+row that names a task, for the projected tasks. Per task, rows are ordered by
+normalized UTC time, then source (status history before the event log at the same
+instant), then source row, and numbered `position` from 1. Each row keeps its
+legacy `source` and `source_row`, kind, actor, status values, summary, note,
+payload and origin box/host. `frog_migration_history_import` (owned migration
+schema `0008`) records the source snapshot, mapping version, importer actor and
+row count. Reconciliation reads every imported row back and compares a typed
+fingerprint with the source rows (`model.history_source_sha256` /
+`history_destination_sha256`), checks contiguous positions and the provenance
+row, and the checkpoint fingerprint covers the table, so `resume` refuses an
+altered history row. Reports carry counts and digests only.
+
+Not imported, reported as findings: history of tasks that were not projected
+(`history_task_not_projected`), rows with an invalid timestamp
+(`history_timestamp_invalid`) and event-log rows without a task
+(`event_without_task_archive_only`; they stay in the preservation archive). On the
+2026-11-30 snapshot of the live legacy database: 1,442 history rows imported,
+729 skipped because their tasks are not projected yet (mostly repository identity
+collisions), 8,055 global events archive-only.
+
+The model reads history with the `task_history` command (WIT `frog:model@0.4.0`,
+`GET /v1/workspaces/{ws}/task-history?task=…`, `frog task history SLUG`), paged by
+`position`.
 
 ## Durable staging checkpoints and read-only resume
 

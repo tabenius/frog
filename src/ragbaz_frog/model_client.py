@@ -231,6 +231,10 @@ class ModelClient:
     def task_takeovers(self, workspace, task_id):
         return self._pages(workspace, 'task-takeovers', {'task': task_id}, 'revision')
 
+    def task_history(self, workspace, task_id):
+        """Imported legacy history of a task, in order (frog_model_task_history)."""
+        return self._pages(workspace, 'task-history', {'task': task_id}, 'position')
+
     def cancel_task(self, workspace: str, operation_id: str, *, task_id: str, expected_revision: int) -> dict:
         return self.write(workspace, operation_id, {"kind": "cancel_task", "task_id": task_id,
                                                     "expected_revision": expected_revision})

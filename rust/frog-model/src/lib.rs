@@ -17,7 +17,9 @@ pub const SERVICE_MIGRATION: &str = concat!(
     "\n",
     include_str!("../sql/0003_takeovers.sql"),
     "\n",
-    include_str!("../sql/0006_native_handoffs.sql")
+    include_str!("../sql/0006_native_handoffs.sql"),
+    "\n",
+    include_str!("../sql/0007_task_history.sql")
 );
 pub const IDEA_MIGRATION: &str = include_str!("../sql/0005_idea_status.sql");
 /// Priorities the model accepts; Frog's legacy vocabulary is a host concern.
@@ -86,6 +88,12 @@ pub enum Command {
         reason: String,
     },
     TaskTakeovers {
+        task_id: String,
+        limit: u32,
+        after: Option<String>,
+    },
+    /// Imported legacy history of a task (frog_model_task_history), in order.
+    TaskHistory {
         task_id: String,
         limit: u32,
         after: Option<String>,
@@ -725,6 +733,16 @@ AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
                 satisfied: &format!("NOT {EDGE}"),
                 event: "task.dependency_removed", entity_kind: "task",
             })
+        }
+        Command::TaskHistory { task_id, limit: size, after } => {
+            id(task_id)?;
+            limit(*size)?;
+            if let Some(value) = after { count(value)?; }
+            ok(true, "task_history", vec![statement(
+                "SELECT position,at,kind,source,source_row,actor,workflow_status,git_status,summary,note,payload,origin_box,origin_host \
+FROM frog_model_task_history WHERE workspace_id=?1 AND task_id=?2 \
+AND (?3 IS NULL OR position>CAST(?3 AS INTEGER)) ORDER BY position LIMIT ?4",
+                vec![workspace, json!(task_id), json!(after), json!(size)])])
         }
         Command::TaskTakeovers { task_id, limit: size, after } => {
             id(task_id)?;

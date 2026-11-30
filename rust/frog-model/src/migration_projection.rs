@@ -10,6 +10,28 @@ use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 
 const SCHEMA: &str = include_str!("../sql/0004_migration_projection.sql");
 const DEPENDENCY_TIME_SCHEMA: &str = include_str!("../sql/0006_dependency_observation_time.sql");
+const HISTORY_PROVENANCE_SCHEMA: &str = include_str!("../sql/0008_migration_history.sql");
+const HISTORY_ACTOR: &str = "migration-projection";
+
+/// One imported history entry (frog_model_task_history), as read from the legacy source
+/// and as read back from the destination; equal values and fingerprints prove the import.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+struct HistoryRow {
+    task_id: String,
+    at: String,
+    source_order: u8,
+    source_row: i64,
+    source: String,
+    kind: String,
+    actor: Option<String>,
+    workflow_status: Option<String>,
+    git_status: Option<String>,
+    summary: Option<String>,
+    note: Option<String>,
+    payload: Option<String>,
+    origin_box: Option<String>,
+    origin_host: Option<String>,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +51,13 @@ pub struct ModelProjection {
     pub skipped_repositories: u64,
     pub skipped_tasks: u64,
     pub skipped_dependencies: u64,
+    /// Imported task history rows (legacy status history + task-scoped event log).
+    pub history: u64,
+    /// Task-scoped legacy history rows not imported (their task was not projected, or
+    /// an invalid timestamp); event-log rows without a task stay archive-only.
+    pub skipped_history: u64,
+    pub history_source_sha256: String,
+    pub history_destination_sha256: String,
     pub source_model_sha256: String,
     pub destination_model_sha256: String,
     pub initial_revision: u32,
@@ -193,10 +222,16 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
             expected.push(expectation(plan));
         }
     } else { finding(&mut findings, "dependency_schema_incomplete", "task_dependencies", source_rows(inventory, "task_dependencies")); }
-    let (source_model_sha256, destination_model_sha256) = reconcile(&transaction, context, &expected)?;
+    let (history, skipped_history) = import_history(source, inventory, context, &task_ids, &transaction, &mut findings)?;
+    let (source_model_sha256, destination_model_sha256) = reconcile(&transaction, context, &expected, history.len() as u64)?;
+    let history_source_sha256 = history_fingerprint(&history)?;
+    let history_destination_sha256 = history_fingerprint(&read_history(&transaction, context)?)?;
+    if history_source_sha256 != history_destination_sha256 { return Err("task history reconciliation failed".into()); }
     transaction.commit().map_err(error)?;
-    let (_, after_commit) = reconcile(destination, context, &expected)?;
-    if after_commit != destination_model_sha256 { return Err("model projection changed after commit".into()); }
+    let (_, after_commit) = reconcile(destination, context, &expected, history.len() as u64)?;
+    if after_commit != destination_model_sha256 || history_fingerprint(&read_history(destination, context)?)? != history_destination_sha256 {
+        return Err("model projection changed after commit".into());
+    }
     let repositories = repos.len() as u64;
     let tasks = task_ids.len() as u64;
     let dependencies = expected.iter().filter(|e| matches!(e.seed, Seed::Dependency(_))).count() as u64;
@@ -205,8 +240,116 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
         skipped_repositories: source_rows(inventory, "repos").saturating_sub(repositories),
         skipped_tasks: source_rows(inventory, "tasks").saturating_sub(tasks),
         skipped_dependencies: source_rows(inventory, "task_dependencies").saturating_sub(dependencies),
+        history: history.len() as u64, skipped_history, history_source_sha256, history_destination_sha256,
         source_model_sha256, destination_model_sha256, initial_revision: 0, fields_verified: true,
         findings: findings.into_iter().map(|((code, table), count)| Finding { code, table, count }).collect() })
+}
+
+/// Legacy task history for the projected tasks: `task_status_history` rows and
+/// `event_log` rows that name a task, ordered per task by normalized time, then source
+/// (status history first), then source row; `position` is that order from 1.
+fn import_history(source: &Connection, inventory: &Inventory, context: &Context, task_ids: &BTreeSet<String>,
+                  db: &Connection, findings: &mut Findings) -> Result<(Vec<HistoryRow>, u64), String> {
+    let mut rows = Vec::new();
+    let mut skipped = 0u64;
+    let mut take = |row: HistoryRow, raw_at: String, findings: &mut Findings| {
+        if !task_ids.contains(&row.task_id) { finding(findings, "history_task_not_projected", source_table(&row.source), 1); skipped += 1; return; }
+        match import_rules::utc_timestamp(&raw_at) {
+            Ok(at) => rows.push(HistoryRow { at, ..row }),
+            Err(_) => { finding(findings, "history_timestamp_invalid", source_table(&row.source), 1); skipped += 1; }
+        }
+    };
+    if required(inventory, "task_status_history", &["id", "task_slug", "workflow_status", "git_status", "note", "changed_at"]) {
+        let mut statement = source.prepare("SELECT id,task_slug,workflow_status,git_status,note,changed_at FROM task_status_history ORDER BY id").map_err(error)?;
+        let mut query = statement.query([]).map_err(error)?;
+        while let Some(r) = query.next().map_err(error)? {
+            let row = HistoryRow { task_id: r.get(1).map_err(error)?, at: String::new(), source_order: 0, source_row: r.get(0).map_err(error)?,
+                source: "legacy.task_status_history".into(), kind: "status_history".into(), actor: None,
+                workflow_status: r.get(2).map_err(error)?, git_status: r.get(3).map_err(error)?, summary: None, note: r.get(4).map_err(error)?,
+                payload: None, origin_box: None, origin_host: None };
+            take(row, r.get(5).map_err(error)?, findings);
+        }
+    } else if source_rows(inventory, "task_status_history") > 0 {
+        finding(findings, "history_schema_incomplete", "task_status_history", source_rows(inventory, "task_status_history"));
+    }
+    if required(inventory, "event_log", &["id", "created_at", "kind", "task_slug", "actor", "summary", "payload_json"]) {
+        let origin = |c: &'static str| if has(inventory, "event_log", c) { c } else { "NULL" };
+        let mut statement = source.prepare(&format!("SELECT id,task_slug,kind,actor,summary,payload_json,{},{},created_at FROM event_log WHERE task_slug IS NOT NULL ORDER BY id",
+            origin("origin_box_id"), origin("origin_host"))).map_err(error)?;
+        let mut query = statement.query([]).map_err(error)?;
+        while let Some(r) = query.next().map_err(error)? {
+            let row = HistoryRow { task_id: r.get(1).map_err(error)?, at: String::new(), source_order: 1, source_row: r.get(0).map_err(error)?,
+                source: "legacy.event_log".into(), kind: r.get(2).map_err(error)?, actor: r.get(3).map_err(error)?,
+                workflow_status: None, git_status: None, summary: r.get(4).map_err(error)?, note: None, payload: r.get(5).map_err(error)?,
+                origin_box: r.get(6).map_err(error)?, origin_host: r.get(7).map_err(error)? };
+            take(row, r.get(8).map_err(error)?, findings);
+        }
+        let global: i64 = source.query_row("SELECT count(*) FROM event_log WHERE task_slug IS NULL", [], |r| r.get(0)).map_err(error)?;
+        if global > 0 { finding(findings, "event_without_task_archive_only", "event_log", global as u64); }
+    } else if source_rows(inventory, "event_log") > 0 {
+        finding(findings, "history_schema_incomplete", "event_log", source_rows(inventory, "event_log"));
+    }
+    rows.sort();
+    db.execute_batch(HISTORY_PROVENANCE_SCHEMA).map_err(error)?;
+    let mut position = 0i64;
+    let mut current = String::new();
+    for row in &rows {
+        if row.task_id != current { current = row.task_id.clone(); position = 0; }
+        position += 1;
+        db.execute("INSERT INTO frog_model_task_history(workspace_id,task_id,position,source,source_row,at,kind,actor,workflow_status,git_status,summary,note,payload,origin_box,origin_host)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![context.workspace_id, row.task_id, position, row.source, row.source_row, row.at, row.kind, row.actor,
+                row.workflow_status, row.git_status, row.summary, row.note, row.payload, row.origin_box, row.origin_host]).map_err(error)?;
+    }
+    db.execute("INSERT INTO frog_migration_history_import VALUES(?1,?2,?3,?4,?5)",
+        params![context.workspace_id, context.source_sha256, import_plan::DATA_FORMAT, HISTORY_ACTOR, rows.len() as i64]).map_err(error)?;
+    Ok((rows, skipped))
+}
+
+fn source_table(source: &str) -> &'static str {
+    if source == "legacy.task_status_history" { "task_status_history" } else { "event_log" }
+}
+
+/// The imported history as stored, in position order, with its provenance checked.
+fn read_history(db: &Connection, context: &Context) -> Result<Vec<HistoryRow>, String> {
+    let (source_id, mapping, actor, count): (String, String, String, i64) = db.query_row(
+        "SELECT source_id,mapping_version,actor,rows FROM frog_migration_history_import WHERE workspace_id=?1",
+        [&context.workspace_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(error)?;
+    if (source_id.as_str(), mapping.as_str(), actor.as_str()) != (context.source_sha256.as_str(), import_plan::DATA_FORMAT, HISTORY_ACTOR) {
+        return Err("task history provenance mismatch".into());
+    }
+    let mut statement = db.prepare("SELECT task_id,at,source,source_row,kind,actor,workflow_status,git_status,summary,note,payload,origin_box,origin_host,position
+        FROM frog_model_task_history WHERE workspace_id=?1 ORDER BY task_id,position").map_err(error)?;
+    let mut rows = Vec::new();
+    let mut expected_position = 0i64;
+    let mut current = String::new();
+    let mut query = statement.query([&context.workspace_id]).map_err(error)?;
+    while let Some(r) = query.next().map_err(error)? {
+        let task_id: String = r.get(0).map_err(error)?;
+        if task_id != current { current = task_id.clone(); expected_position = 0; }
+        expected_position += 1;
+        if r.get::<_, i64>(13).map_err(error)? != expected_position { return Err("task history positions are not contiguous".into()); }
+        let source: String = r.get(2).map_err(error)?;
+        rows.push(HistoryRow { task_id, at: r.get(1).map_err(error)?, source_order: u8::from(source == "legacy.event_log"), source_row: r.get(3).map_err(error)?,
+            source, kind: r.get(4).map_err(error)?, actor: r.get(5).map_err(error)?, workflow_status: r.get(6).map_err(error)?,
+            git_status: r.get(7).map_err(error)?, summary: r.get(8).map_err(error)?, note: r.get(9).map_err(error)?,
+            payload: r.get(10).map_err(error)?, origin_box: r.get(11).map_err(error)?, origin_host: r.get(12).map_err(error)? });
+    }
+    if rows.len() as i64 != count { return Err("task history row count mismatch".into()); }
+    Ok(rows)
+}
+
+fn history_fingerprint(rows: &[HistoryRow]) -> Result<String, String> {
+    let mut values = Vec::with_capacity(rows.len());
+    for row in rows {
+        let bytes = serde_json::to_vec(row).map_err(|e| e.to_string())?;
+        let mut hash = Sha256::new();
+        hash.update(b"frog.migration.task-history-row.v1\0");
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+        values.push(hash.finalize().into());
+    }
+    Ok(fingerprint(values))
 }
 
 fn read_repository(row: &Row<'_>) -> rusqlite::Result<Repository> {
@@ -259,7 +402,7 @@ fn expectation(plan: SeedPlan) -> Expected {
     Expected { seed: plan.normalized, operation_id: plan.operation_id, request_key: plan.request_key }
 }
 
-fn reconcile(db: &Connection, context: &Context, expected: &[Expected]) -> Result<(String, String), String> {
+fn reconcile(db: &Connection, context: &Context, expected: &[Expected], history: u64) -> Result<(String, String), String> {
     let workspace_title: String = db.query_row("SELECT title FROM frog_model_workspaces WHERE workspace_id=?1",
         [&context.workspace_id], |r| r.get(0)).map_err(error)?;
     if workspace_title != "Disposable legacy projection" { return Err("projection workspace context mismatch".into()); }
@@ -309,7 +452,7 @@ fn reconcile(db: &Connection, context: &Context, expected: &[Expected]) -> Resul
     for (table, count) in [("frog_model_repos",repo_count),("frog_model_tasks",task_count),("frog_model_task_details",task_count),
         ("frog_model_dependencies",edge_count),("frog_model_provider_items",provider_count),("frog_model_operations",expected.len() as u64),
         ("frog_migration_repo_origins",repo_count),("frog_migration_task_origins",task_count),("frog_migration_dependency_origins",edge_count),
-        ("frog_model_events",0),("frog_model_locks",0),("frog_model_verifications",0),("frog_model_build_runs",0),("frog_model_workspaces",1)] {
+        ("frog_model_task_history",history),("frog_model_events",0),("frog_model_locks",0),("frog_model_verifications",0),("frog_model_build_runs",0),("frog_model_workspaces",1)] {
         let actual: i64 = db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).map_err(error)?;
         if actual as u64 != count { return Err("unexpected operational projection records".into()); }
     }
@@ -541,12 +684,12 @@ mod tests {
             let (inventory,context,mut destination) = setup(&source);
             project_into(&source,&inventory,&context,&mut destination).unwrap();
             let expected = expected_from_fixture(&source,&context);
-            assert!(reconcile(&destination,&context,&expected).is_ok(),"unmodified fixture must reconcile");
+            assert!(reconcile(&destination,&context,&expected,0).is_ok(),"unmodified fixture must reconcile");
             // Deliberately bypass FK enforcement only to test the verifier's
             // independent detection of broken provenance/relationship records.
             destination.pragma_update(None,"foreign_keys","OFF").unwrap();
             destination.execute_batch(sql).unwrap();
-            assert!(reconcile(&destination,&context,&expected).is_err(),"{sql}");
+            assert!(reconcile(&destination,&context,&expected,0).is_err(),"{sql}");
         }
     }
 }

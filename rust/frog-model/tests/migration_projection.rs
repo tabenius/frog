@@ -34,7 +34,7 @@ fn projection_executes_and_reconciles_core_rows_while_retaining_full_source() {
     let wal = std::fs::read(directory.path().join("source.db-wal")).unwrap();
     let result = project(&path,"explicit-workspace",Some(&snapshot)).unwrap();
     assert_eq!(result.schema,"frog.migration-projection.v1");
-    assert_eq!(result.data_format_version.to_string(),"20261107-6");
+    assert_eq!(result.data_format_version.to_string(),"20261130-1");
     assert_eq!(result.assessment.data_format_version.to_string(),"20261107-2");
     assert_eq!(result.workspace_id,"explicit-workspace");
     assert!(result.preservation.verified);

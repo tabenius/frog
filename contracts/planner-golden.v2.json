@@ -1619,6 +1619,66 @@
       }
     },
     {
+      "name": "task history",
+      "plan": {
+        "read_only": true,
+        "result_kind": "task_history",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1",
+              null,
+              50
+            ],
+            "sql": "SELECT position,at,kind,source,source_row,actor,workflow_status,git_status,summary,note,payload,origin_box,origin_host FROM frog_model_task_history WHERE workspace_id=?1 AND task_id=?2 AND (?3 IS NULL OR position>CAST(?3 AS INTEGER)) ORDER BY position LIMIT ?4"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "task_history",
+          "limit": 50,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-26",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "task history, next page",
+      "plan": {
+        "read_only": true,
+        "result_kind": "task_history",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1",
+              "50",
+              50
+            ],
+            "sql": "SELECT position,at,kind,source,source_row,actor,workflow_status,git_status,summary,note,payload,origin_box,origin_host FROM frog_model_task_history WHERE workspace_id=?1 AND task_id=?2 AND (?3 IS NULL OR position>CAST(?3 AS INTEGER)) ORDER BY position LIMIT ?4"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": "50",
+          "kind": "task_history",
+          "limit": 50,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-27",
+        "workspace_id": "golden"
+      }
+    },
+    {
       "error": {
         "kind": "invalid",
         "message": "IDs must be 1-120 ASCII identifier characters"
@@ -1631,7 +1691,7 @@
           "kind": "claim_task",
           "task_id": "has space"
         },
-        "operation_id": "op-26",
+        "operation_id": "op-28",
         "workspace_id": "golden"
       }
     },
@@ -1648,7 +1708,7 @@
           "repo_id": "git:abc123",
           "title": "  "
         },
-        "operation_id": "op-27",
+        "operation_id": "op-29",
         "workspace_id": "golden"
       }
     },
@@ -1666,7 +1726,7 @@
           "status": "nope",
           "task_id": "t-1"
         },
-        "operation_id": "op-28",
+        "operation_id": "op-30",
         "workspace_id": "golden"
       }
     },
@@ -1684,7 +1744,7 @@
           "limit": 0,
           "repo_id": null
         },
-        "operation_id": "op-29",
+        "operation_id": "op-31",
         "workspace_id": "golden"
       }
     },
@@ -1703,7 +1763,7 @@
           "task_id": "t-9",
           "title": "x"
         },
-        "operation_id": "op-30",
+        "operation_id": "op-32",
         "workspace_id": "golden"
       }
     },
@@ -1723,7 +1783,7 @@
           "reason": "",
           "task_id": "t-1"
         },
-        "operation_id": "op-31",
+        "operation_id": "op-33",
         "workspace_id": "golden"
       }
     },
@@ -1741,11 +1801,29 @@
           "limit": 0,
           "task_id": "t-1"
         },
-        "operation_id": "op-32",
+        "operation_id": "op-34",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": {
+        "kind": "invalid",
+        "message": "invalid event cursor"
+      },
+      "name": "task history, bad cursor",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": "later",
+          "kind": "task_history",
+          "limit": 10,
+          "task_id": "t-1"
+        },
+        "operation_id": "op-35",
         "workspace_id": "golden"
       }
     }
   ],
   "contract": "frog.planner-golden.v2",
-  "wit": "frog:model@0.3.0"
+  "wit": "frog:model@0.4.0"
 }
