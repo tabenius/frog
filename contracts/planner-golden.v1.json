@@ -1,0 +1,1481 @@
+{
+  "cases": [
+    {
+      "name": "register repo",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-00",
+              "7e1a2e85640bdecd84e7d458fde15d566d813aed192fce52f7c49489dfbfea14"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-00",
+              "7e1a2e85640bdecd84e7d458fde15d566d813aed192fce52f7c49489dfbfea14",
+              "fixture",
+              "git:abc123",
+              null,
+              "Frog"
+            ],
+            "sql": "INSERT INTO frog_model_repos(workspace_id,repo_id,title,last_operation_id) SELECT ?1,?5,?7,?2 WHERE EXISTS(SELECT 1 FROM frog_model_workspaces WHERE workspace_id=?1) ON CONFLICT(workspace_id,repo_id) DO UPDATE SET title=excluded.title, last_operation_id=excluded.last_operation_id"
+          },
+          {
+            "params": [
+              "golden",
+              "op-00",
+              "7e1a2e85640bdecd84e7d458fde15d566d813aed192fce52f7c49489dfbfea14",
+              "fixture",
+              "git:abc123",
+              null,
+              "Frog",
+              "repo.registered",
+              "repository"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?8,?9,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_repos WHERE workspace_id=?1 AND repo_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-00",
+              "7e1a2e85640bdecd84e7d458fde15d566d813aed192fce52f7c49489dfbfea14",
+              "fixture",
+              "git:abc123"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_repos WHERE workspace_id=?1 AND repo_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-00",
+              "7e1a2e85640bdecd84e7d458fde15d566d813aed192fce52f7c49489dfbfea14"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "register_repo",
+          "repo_id": "git:abc123",
+          "title": "Frog"
+        },
+        "operation_id": "op-00",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "create task",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-01",
+              "97b16cbaea7effb5a58658ef105c3cb4b6881f5555d7f6025a82809b626d761a"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-01",
+              "97b16cbaea7effb5a58658ef105c3cb4b6881f5555d7f6025a82809b626d761a",
+              "fixture",
+              "t-1",
+              "git:abc123",
+              "First",
+              1
+            ],
+            "sql": "INSERT INTO frog_model_tasks(workspace_id,task_id,repo_id,title,priority,status,revision,last_operation_id,status_observed_at) SELECT ?1,?5,?6,?7,?8,'todo',0,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE EXISTS(SELECT 1 FROM frog_model_repos WHERE workspace_id=?1 AND repo_id=?6) ON CONFLICT(workspace_id,task_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-01",
+              "97b16cbaea7effb5a58658ef105c3cb4b6881f5555d7f6025a82809b626d761a",
+              "fixture",
+              "t-1",
+              "git:abc123",
+              "First",
+              1,
+              "task.created",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?9,?10,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-01",
+              "97b16cbaea7effb5a58658ef105c3cb4b6881f5555d7f6025a82809b626d761a",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-01",
+              "97b16cbaea7effb5a58658ef105c3cb4b6881f5555d7f6025a82809b626d761a"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "create_task",
+          "priority": 1,
+          "repo_id": "git:abc123",
+          "task_id": "t-1",
+          "title": "First"
+        },
+        "operation_id": "op-01",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "create idea",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-02",
+              "7e236b6d71136a082c153e7c87cde9a81e2a79829676a903234447261ae21ec1"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-02",
+              "7e236b6d71136a082c153e7c87cde9a81e2a79829676a903234447261ae21ec1",
+              "fixture",
+              "t-2",
+              "git:abc123",
+              "Idea",
+              3
+            ],
+            "sql": "INSERT INTO frog_model_tasks(workspace_id,task_id,repo_id,title,priority,status,revision,last_operation_id,status_observed_at) SELECT ?1,?5,?6,?7,?8,'idea',0,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE EXISTS(SELECT 1 FROM frog_model_repos WHERE workspace_id=?1 AND repo_id=?6) ON CONFLICT(workspace_id,task_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-02",
+              "7e236b6d71136a082c153e7c87cde9a81e2a79829676a903234447261ae21ec1",
+              "fixture",
+              "t-2",
+              "git:abc123",
+              "Idea",
+              3,
+              "task.created",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?9,?10,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-02",
+              "7e236b6d71136a082c153e7c87cde9a81e2a79829676a903234447261ae21ec1",
+              "fixture",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-02",
+              "7e236b6d71136a082c153e7c87cde9a81e2a79829676a903234447261ae21ec1"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "initial_status": "idea",
+          "kind": "create_task",
+          "priority": 3,
+          "repo_id": "git:abc123",
+          "task_id": "t-2",
+          "title": "Idea"
+        },
+        "operation_id": "op-02",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "claim",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-03",
+              "5a55010519aec60f64868f3b3fe40ce7ffbc21a5796b0e0c456fc2d04201ba87"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-03",
+              "5a55010519aec60f64868f3b3fe40ce7ffbc21a5796b0e0c456fc2d04201ba87",
+              "fixture",
+              "t-1",
+              0
+            ],
+            "sql": "UPDATE frog_model_tasks SET status='in_progress',assignee=?4,revision=revision+1,last_operation_id=?2,status_observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND status='todo' AND (assignee IS NULL OR assignee=?4) AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on WHERE d.workspace_id=?1 AND d.task_id=?5 AND (p.status IS NULL OR p.status!='done')) AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-03",
+              "5a55010519aec60f64868f3b3fe40ce7ffbc21a5796b0e0c456fc2d04201ba87",
+              "fixture",
+              "t-1",
+              0,
+              "task.claimed",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?7,?8,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-03",
+              "5a55010519aec60f64868f3b3fe40ce7ffbc21a5796b0e0c456fc2d04201ba87",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-03",
+              "5a55010519aec60f64868f3b3fe40ce7ffbc21a5796b0e0c456fc2d04201ba87"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-03",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "transition",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-04",
+              "f3570b17c823804f6a50c17ba6dd6db7a7154ac67aed40a3a418fb5cdcaffc97"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-04",
+              "f3570b17c823804f6a50c17ba6dd6db7a7154ac67aed40a3a418fb5cdcaffc97",
+              "fixture",
+              "t-1",
+              1,
+              "review",
+              "in_progress"
+            ],
+            "sql": "UPDATE frog_model_tasks SET status=?7,revision=revision+1,last_operation_id=?2,status_observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND assignee=?4 AND status=?8 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (?7!='done' OR EXISTS(SELECT 1 FROM frog_model_verifications v WHERE v.workspace_id=?1 AND v.task_id=?5 AND v.revision=?6 AND v.target='verify' AND v.passed=1))"
+          },
+          {
+            "params": [
+              "golden",
+              "op-04",
+              "f3570b17c823804f6a50c17ba6dd6db7a7154ac67aed40a3a418fb5cdcaffc97",
+              "fixture",
+              "t-1",
+              1,
+              "review",
+              "in_progress",
+              "task.transitioned",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?9,?10,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-04",
+              "f3570b17c823804f6a50c17ba6dd6db7a7154ac67aed40a3a418fb5cdcaffc97",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-04",
+              "f3570b17c823804f6a50c17ba6dd6db7a7154ac67aed40a3a418fb5cdcaffc97"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 1,
+          "kind": "transition_task",
+          "status": "review",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-04",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "cancel",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-05",
+              "a0b48bcd3e911e49e394c9d460d6cd9fd559174d3a216fa917d1e2b43429e896"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-05",
+              "a0b48bcd3e911e49e394c9d460d6cd9fd559174d3a216fa917d1e2b43429e896",
+              "fixture",
+              "t-2",
+              0
+            ],
+            "sql": "UPDATE frog_model_tasks SET status='cancelled',revision=revision+1,last_operation_id=?2,status_observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND (assignee IS NULL OR assignee=?4) AND status IN ('idea','todo','in_progress','review','published')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-05",
+              "a0b48bcd3e911e49e394c9d460d6cd9fd559174d3a216fa917d1e2b43429e896",
+              "fixture",
+              "t-2",
+              0,
+              "task.cancelled",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?7,?8,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-05",
+              "a0b48bcd3e911e49e394c9d460d6cd9fd559174d3a216fa917d1e2b43429e896",
+              "fixture",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-05",
+              "a0b48bcd3e911e49e394c9d460d6cd9fd559174d3a216fa917d1e2b43429e896"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 0,
+          "kind": "cancel_task",
+          "task_id": "t-2"
+        },
+        "operation_id": "op-05",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "add dependency",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET changed=1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "INSERT INTO frog_model_dependencies(workspace_id,task_id,depends_on) SELECT ?1,?5,?6 WHERE EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6) ON CONFLICT(workspace_id,task_id,depends_on) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83",
+              "fixture",
+              "t-1",
+              "t-2",
+              "task.dependency_added",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?7,?8,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-06",
+              "b75da52a732ea6b222010a1c653a5b47ad30a3980655f5d035d9e2b9a7928d83"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "depends_on": "t-2",
+          "kind": "add_dependency",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-06",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "remove dependency",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET changed=1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "DELETE FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6"
+          },
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59",
+              "fixture",
+              "t-1",
+              "t-2",
+              "task.dependency_removed",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?7,?8,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59",
+              "fixture",
+              "t-1",
+              "t-2"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR NOT EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-07",
+              "2a3c09a31f3f5fc63ade13d0e23b3d016905e98a0e223cf09ac6e29b5f6a5c59"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "depends_on": "t-2",
+          "kind": "remove_dependency",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-07",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "describe",
+      "plan": {
+        "read_only": true,
+        "result_kind": "task",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1"
+            ],
+            "sql": "SELECT t.task_id AS id,t.repo_id AS repository,t.title,t.priority,t.status,t.assignee,t.revision,t.updated_at,t.status_observed_at,CASE WHEN t.status IN ('done','cancelled') THEN 'done' WHEN t.status IN ('in_progress','review','published') THEN 'in_progress' WHEN t.status='idea' THEN 'idea' WHEN EXISTS (SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on WHERE d.workspace_id=t.workspace_id AND d.task_id=t.task_id AND (p.status IS NULL OR p.status!='done')) THEN 'blocked' ELSE 'idea' END AS lane,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j LEFT JOIN frog_model_tasks p ON p.workspace_id=j.workspace_id AND p.task_id=j.depends_on WHERE j.workspace_id=t.workspace_id AND j.task_id=t.task_id AND (p.status IS NULL OR p.status!='done') ORDER BY j.depends_on) o) AS unmet_dependencies,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j WHERE j.workspace_id=t.workspace_id AND j.task_id=t.task_id ORDER BY j.depends_on) o) AS dependencies,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.task_id AS id FROM frog_model_dependencies j WHERE j.workspace_id=t.workspace_id AND j.depends_on=t.task_id ORDER BY j.task_id) o) AS blocks FROM frog_model_tasks t WHERE t.workspace_id=?1 AND t.task_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "describe_task",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-08",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "board, all",
+      "plan": {
+        "read_only": true,
+        "result_kind": "board",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              null,
+              50,
+              null,
+              0,
+              0,
+              ""
+            ],
+            "sql": "SELECT t.task_id AS id,t.repo_id AS repository,t.title,t.priority,t.status,t.assignee,t.revision,t.updated_at,t.status_observed_at,CASE WHEN t.status IN ('done','cancelled') THEN 'done' WHEN t.status IN ('in_progress','review','published') THEN 'in_progress' WHEN t.status='idea' THEN 'idea' WHEN EXISTS (SELECT 1 FROM frog_model_dependencies d LEFT JOIN frog_model_tasks p ON p.workspace_id=d.workspace_id AND p.task_id=d.depends_on WHERE d.workspace_id=t.workspace_id AND d.task_id=t.task_id AND (p.status IS NULL OR p.status!='done')) THEN 'blocked' ELSE 'idea' END AS lane,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j LEFT JOIN frog_model_tasks p ON p.workspace_id=j.workspace_id AND p.task_id=j.depends_on WHERE j.workspace_id=t.workspace_id AND j.task_id=t.task_id AND (p.status IS NULL OR p.status!='done') ORDER BY j.depends_on) o) AS unmet_dependencies,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.depends_on AS id FROM frog_model_dependencies j WHERE j.workspace_id=t.workspace_id AND j.task_id=t.task_id ORDER BY j.depends_on) o) AS dependencies,(SELECT COALESCE(json_group_array(o.id),'[]') FROM (SELECT j.task_id AS id FROM frog_model_dependencies j WHERE j.workspace_id=t.workspace_id AND j.depends_on=t.task_id ORDER BY j.task_id) o) AS blocks FROM frog_model_tasks t WHERE t.workspace_id=?1 AND (?2 IS NULL OR t.repo_id=?2) AND (?5=0 OR t.priority>?6 OR (t.priority=?6 AND t.task_id>?7)) ORDER BY t.priority,t.task_id LIMIT ?3"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "board",
+          "limit": 50,
+          "repo_id": null
+        },
+        "operation_id": "op-09",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "invalid board cursor",
+      "name": "board, invalid cursor",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": "t-1",
+          "kind": "board",
+          "limit": 10,
+          "repo_id": "git:abc123"
+        },
+        "operation_id": "op-10",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "repositories",
+      "plan": {
+        "read_only": true,
+        "result_kind": "repositories",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              20
+            ],
+            "sql": "SELECT repo_id AS id,title FROM frog_model_repos WHERE workspace_id=?1 ORDER BY repo_id LIMIT ?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "repositories",
+          "limit": 20
+        },
+        "operation_id": "op-11",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "events",
+      "plan": {
+        "read_only": true,
+        "result_kind": "events",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "0",
+              100
+            ],
+            "sql": "SELECT CAST(sequence AS TEXT) AS cursor,operation_id,entity_kind,entity_id,kind,created_at FROM frog_model_events WHERE workspace_id=?1 AND sequence>CAST(?2 AS INTEGER) ORDER BY sequence LIMIT ?3"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": "0",
+          "kind": "events",
+          "limit": 100
+        },
+        "operation_id": "op-12",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "edit",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-13",
+              "26e0b05ee21efc97130f883bcd9de7ddc4b6ef74948057d55a50db81c3d4c368"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-13",
+              "26e0b05ee21efc97130f883bcd9de7ddc4b6ef74948057d55a50db81c3d4c368",
+              "fixture",
+              "t-1",
+              2,
+              "Renamed",
+              null
+            ],
+            "sql": "UPDATE frog_model_tasks SET title=COALESCE(?7,title),priority=COALESCE(?8,priority),revision=revision+1,last_operation_id=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-13",
+              "26e0b05ee21efc97130f883bcd9de7ddc4b6ef74948057d55a50db81c3d4c368",
+              "fixture",
+              "t-1",
+              2,
+              "Renamed",
+              null,
+              "task.edited",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?9,?10,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-13",
+              "26e0b05ee21efc97130f883bcd9de7ddc4b6ef74948057d55a50db81c3d4c368",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-13",
+              "26e0b05ee21efc97130f883bcd9de7ddc4b6ef74948057d55a50db81c3d4c368"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 2,
+          "kind": "edit_task",
+          "priority": null,
+          "task_id": "t-1",
+          "title": "Renamed"
+        },
+        "operation_id": "op-13",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "edit fields",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d",
+              "fixture",
+              "t-1",
+              3,
+              null,
+              0,
+              null
+            ],
+            "sql": "UPDATE frog_model_tasks SET title=COALESCE(?7,title),priority=COALESCE(?8,priority),repo_id=COALESCE(?9,repo_id),revision=revision+1,last_operation_id=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND (?9 IS NULL OR EXISTS(SELECT 1 FROM frog_model_repos WHERE workspace_id=?1 AND repo_id=?9)) AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d",
+              "fixture",
+              "t-1",
+              3,
+              null,
+              0,
+              null,
+              "because",
+              "this",
+              null
+            ],
+            "sql": "INSERT INTO frog_model_task_details(workspace_id,task_id,why,what_text,roi_note) SELECT ?1,?5,?10,?11,?12 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2) ON CONFLICT(workspace_id,task_id) DO UPDATE SET why=COALESCE(excluded.why,why),what_text=COALESCE(excluded.what_text,what_text),roi_note=COALESCE(excluded.roi_note,roi_note)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d",
+              "fixture",
+              "t-1",
+              3,
+              null,
+              0,
+              null,
+              "because",
+              "this",
+              null,
+              "task.edited",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?13,?14,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d",
+              "fixture",
+              "t-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-14",
+              "c239a781f485aa32677814b90734e0c84d2a81d735a87e0d78ad6f8a871f6f0d"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 3,
+          "fields": {
+            "priority": 0,
+            "repo_id": null,
+            "roi_note": null,
+            "title": null,
+            "what_text": "this",
+            "why": "because"
+          },
+          "kind": "edit_task_fields",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-14",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "details",
+      "plan": {
+        "read_only": true,
+        "result_kind": "task_details",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1"
+            ],
+            "sql": "SELECT why,what_text,roi_note FROM frog_model_task_details WHERE workspace_id=?1 AND task_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "task_details",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-15",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "provider import",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7",
+              "issue-7",
+              "git:abc123",
+              "Imported",
+              2,
+              "todo",
+              "github",
+              null
+            ],
+            "sql": "INSERT INTO frog_model_provider_items(workspace_id,source,external_id,task_id) SELECT ?1,?11,?6,?5 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND ?12 IS NULL AND NOT EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) ON CONFLICT DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7",
+              "issue-7",
+              "git:abc123",
+              "Imported",
+              2,
+              "todo",
+              "github",
+              null
+            ],
+            "sql": "INSERT INTO frog_model_tasks(workspace_id,task_id,repo_id,title,priority,status,revision,last_operation_id) SELECT ?1,?5,?7,?8,?9,?10,0,?2 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_provider_items WHERE workspace_id=?1 AND source=?11 AND external_id=?6 AND task_id=?5) AND ?12 IS NULL ON CONFLICT(workspace_id,task_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7",
+              "issue-7",
+              "git:abc123",
+              "Imported",
+              2,
+              "todo",
+              "github",
+              null
+            ],
+            "sql": "UPDATE frog_model_tasks SET title=?8,priority=?9,status=?10,revision=revision+1,last_operation_id=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),status_observed_at=CASE WHEN status!=?10 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE status_observed_at END WHERE workspace_id=?1 AND task_id=?5 AND repo_id=?7 AND revision=?12 AND assignee IS NULL AND EXISTS(SELECT 1 FROM frog_model_provider_items WHERE workspace_id=?1 AND source=?11 AND external_id=?6 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7",
+              "issue-7",
+              "git:abc123",
+              "Imported",
+              2,
+              "todo",
+              "github",
+              null,
+              null,
+              "body"
+            ],
+            "sql": "INSERT INTO frog_model_task_details(workspace_id,task_id,why,what_text) SELECT ?1,?5,?13,?14 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2) ON CONFLICT(workspace_id,task_id) DO UPDATE SET why=COALESCE(excluded.why,why),what_text=COALESCE(excluded.what_text,what_text)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7",
+              "issue-7",
+              "git:abc123",
+              "Imported",
+              2,
+              "todo",
+              "github",
+              null,
+              null,
+              "body",
+              "provider.imported",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?15,?16,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda",
+              "fixture",
+              "t-7"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND last_operation_id=?2)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-16",
+              "21be071ba54ea09ae577f2b155442157ac2b730b5c784bdb801e6aa9dab88bda"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": null,
+          "external_id": "issue-7",
+          "kind": "provider_import",
+          "priority": 2,
+          "repo_id": "git:abc123",
+          "source": "github",
+          "status": "todo",
+          "task_id": "t-7",
+          "title": "Imported",
+          "what_text": "body",
+          "why": null
+        },
+        "operation_id": "op-16",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "provider outbox",
+      "plan": {
+        "read_only": true,
+        "result_kind": "provider_outbox",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "github",
+              25,
+              null
+            ],
+            "sql": "SELECT p.external_id,t.task_id AS id,t.title,t.status,t.priority,t.assignee,t.revision FROM frog_model_provider_items p JOIN frog_model_tasks t ON t.workspace_id=p.workspace_id AND t.task_id=p.task_id WHERE p.workspace_id=?1 AND p.source=?2 AND (?4 IS NULL OR p.external_id>?4) ORDER BY p.external_id LIMIT ?3"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "provider_outbox",
+          "limit": 25,
+          "source": "github"
+        },
+        "operation_id": "op-17",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "record verification",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-18",
+              "bdb69f7568ab5649e557601031c06457bcb42ec62800b7d8aca7de0033c87a29"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-18",
+              "bdb69f7568ab5649e557601031c06457bcb42ec62800b7d8aca7de0033c87a29",
+              "fixture",
+              "t-1",
+              4,
+              "verify",
+              1
+            ],
+            "sql": "INSERT INTO frog_model_verifications(workspace_id,task_id,revision,target,passed) SELECT ?1,?5,?6,?7,?8 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND revision=?6) ON CONFLICT(workspace_id,task_id,revision,target) DO UPDATE SET passed=excluded.passed,checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-18",
+              "bdb69f7568ab5649e557601031c06457bcb42ec62800b7d8aca7de0033c87a29",
+              "fixture",
+              "t-1",
+              4,
+              "verify",
+              1,
+              "task.verified",
+              "task"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?9,?10,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_verifications WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND target=?7 AND passed=?8) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND revision=?6)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-18",
+              "bdb69f7568ab5649e557601031c06457bcb42ec62800b7d8aca7de0033c87a29",
+              "fixture",
+              "t-1",
+              4,
+              "verify",
+              1
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_verifications WHERE workspace_id=?1 AND task_id=?5 AND revision=?6 AND target=?7 AND passed=?8) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5 AND revision=?6)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-18",
+              "bdb69f7568ab5649e557601031c06457bcb42ec62800b7d8aca7de0033c87a29"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 4,
+          "kind": "record_verification",
+          "passed": true,
+          "target": "verify",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-18",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "verifications",
+      "plan": {
+        "read_only": true,
+        "result_kind": "verifications",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "t-1"
+            ],
+            "sql": "SELECT task_id,revision,target,passed,checked_at FROM frog_model_verifications WHERE workspace_id=?1 AND task_id=?2 ORDER BY revision,target"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "verifications",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-19",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "acquire lock",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-20",
+              "300d8d1e989fa194ef791c364f92b17c863204a18566cb48dd399647687c6f26"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-20",
+              "300d8d1e989fa194ef791c364f92b17c863204a18566cb48dd399647687c6f26",
+              "fixture",
+              "git:abc123",
+              "lease-1",
+              3600
+            ],
+            "sql": "INSERT INTO frog_model_locks(workspace_id,scope,owner,lease_id,expires_at) SELECT ?1,?5,?4,?6,unixepoch()+?7 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') ON CONFLICT(workspace_id,scope) DO UPDATE SET owner=excluded.owner,lease_id=excluded.lease_id,expires_at=excluded.expires_at WHERE frog_model_locks.expires_at<=unixepoch() OR (frog_model_locks.owner=?4 AND frog_model_locks.lease_id=?6)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-20",
+              "300d8d1e989fa194ef791c364f92b17c863204a18566cb48dd399647687c6f26",
+              "fixture",
+              "git:abc123",
+              "lease-1",
+              3600,
+              "lock.acquired",
+              "repository"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?8,?9,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_locks WHERE workspace_id=?1 AND scope=?5 AND owner=?4 AND lease_id=?6 AND expires_at>unixepoch())"
+          },
+          {
+            "params": [
+              "golden",
+              "op-20",
+              "300d8d1e989fa194ef791c364f92b17c863204a18566cb48dd399647687c6f26",
+              "fixture",
+              "git:abc123",
+              "lease-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR EXISTS(SELECT 1 FROM frog_model_locks WHERE workspace_id=?1 AND scope=?5 AND owner=?4 AND lease_id=?6 AND expires_at>unixepoch())) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-20",
+              "300d8d1e989fa194ef791c364f92b17c863204a18566cb48dd399647687c6f26"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "acquire_lock",
+          "lease_id": "lease-1",
+          "scope": "git:abc123",
+          "ttl_seconds": 3600
+        },
+        "operation_id": "op-20",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "release lock",
+      "plan": {
+        "read_only": false,
+        "result_kind": "mutation",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7"
+            ],
+            "sql": "INSERT INTO frog_model_operations(workspace_id,operation_id,request_key,status) VALUES(?1,?2,?3,'pending') ON CONFLICT(workspace_id,operation_id) DO NOTHING"
+          },
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7",
+              "fixture",
+              "git:abc123",
+              "lease-1"
+            ],
+            "sql": "UPDATE frog_model_operations SET changed=1 WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending' AND EXISTS(SELECT 1 FROM frog_model_locks WHERE workspace_id=?1 AND scope=?5 AND owner=?4 AND lease_id=?6)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7",
+              "fixture",
+              "git:abc123",
+              "lease-1"
+            ],
+            "sql": "DELETE FROM frog_model_locks WHERE workspace_id=?1 AND scope=?5 AND owner=?4 AND lease_id=?6 AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending')"
+          },
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7",
+              "fixture",
+              "git:abc123",
+              "lease-1",
+              "lock.released",
+              "repository"
+            ],
+            "sql": "INSERT INTO frog_model_events(workspace_id,operation_id,entity_id,kind,entity_kind,sequence) SELECT ?1,?2,?5,?7,?8,COALESCE((SELECT MAX(sequence) FROM frog_model_events WHERE workspace_id=?1),0)+1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1)"
+          },
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7",
+              "fixture",
+              "git:abc123"
+            ],
+            "sql": "UPDATE frog_model_operations SET status=CASE WHEN EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND (EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND changed=1) OR NOT EXISTS(SELECT 1 FROM frog_model_locks WHERE workspace_id=?1 AND scope=?5)) THEN 'applied' ELSE 'conflict' END WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending'"
+          },
+          {
+            "params": [
+              "golden",
+              "op-21",
+              "b2c4e16a65af7e297e60d0b121e8066e87b69af43994a1c0128ebf37b3299ef7"
+            ],
+            "sql": "SELECT operation_id,CASE WHEN request_key=?3 THEN status ELSE 'idempotency_conflict' END AS status FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "release_lock",
+          "lease_id": "lease-1",
+          "scope": "git:abc123"
+        },
+        "operation_id": "op-21",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "name": "locks",
+      "plan": {
+        "read_only": true,
+        "result_kind": "locks",
+        "schema": "frog.model.v1",
+        "statements": [
+          {
+            "params": [
+              "golden",
+              50,
+              null
+            ],
+            "sql": "SELECT scope,owner,lease_id,expires_at FROM frog_model_locks WHERE workspace_id=?1 AND expires_at>unixepoch() AND (?3 IS NULL OR scope>?3) ORDER BY scope LIMIT ?2"
+          }
+        ]
+      },
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "locks",
+          "limit": 50
+        },
+        "operation_id": "op-22",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "IDs must be 1-120 ASCII identifier characters",
+      "name": "bad id",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "has space"
+        },
+        "operation_id": "op-23",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "invalid title",
+      "name": "empty title",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "register_repo",
+          "repo_id": "git:abc123",
+          "title": "  "
+        },
+        "operation_id": "op-24",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "transition requires idea, todo, review, published or done",
+      "name": "bad status",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "expected_revision": 1,
+          "kind": "transition_task",
+          "status": "nope",
+          "task_id": "t-1"
+        },
+        "operation_id": "op-25",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "limit must be 1-200",
+      "name": "zero limit",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "after": null,
+          "kind": "board",
+          "limit": 0,
+          "repo_id": null
+        },
+        "operation_id": "op-26",
+        "workspace_id": "golden"
+      }
+    },
+    {
+      "error": "priority must be 0-3",
+      "name": "bad priority",
+      "request": {
+        "actor": "fixture",
+        "command": {
+          "kind": "create_task",
+          "priority": 9,
+          "repo_id": "git:abc123",
+          "task_id": "t-9",
+          "title": "x"
+        },
+        "operation_id": "op-27",
+        "workspace_id": "golden"
+      }
+    }
+  ],
+  "contract": "frog.planner-golden.v1",
+  "wit": "frog:model@0.2.0"
+}

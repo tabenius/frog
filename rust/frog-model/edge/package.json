@@ -1,0 +1,19 @@
+{
+  "name": "frog-model-edge",
+  "private": true,
+  "description": "Generated TypeScript bindings for the frog:model WIT planner, checked against the native planner and inside a Worker.",
+  "type": "module",
+  "scripts": {
+    "build": "sh build.sh",
+    "test": "node --test test/*.test.mjs",
+    "worker:test": "node test/worker.check.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.42.0",
+    "wrangler": "4.147.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "workerd@1.20261001.1": true
+  }
+}

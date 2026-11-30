@@ -1,0 +1,9 @@
+// Proof Worker: the generated frog:model bindings running in workerd. Local only
+// (`npm run worker:test`); never deployed.
+{
+  "name": "frog-model-bindings-check",
+  "main": "index.js",
+  "compatibility_date": "2026-10-01",
+  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
+  "send_metrics": false
+}
