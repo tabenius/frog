@@ -1,6 +1,6 @@
 {
   "schema": "ragbaz.mcp-tools.v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "tools": [
     {
       "name": "dash_list_instances",
@@ -25,7 +25,7 @@
     {
       "name": "dash_read_audit",
       "description": "Read permitted audit events. Hosted Dash uses the account or member instance trail; local Frog uses the selected workspace event log, labelled by source.",
-      "inputSchema": {"type": "object", "properties": {"instanceId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
+      "inputSchema": {"type": "object", "properties": {"instanceId": {"type": "string", "format": "uuid"}}, "required": ["instanceId"], "additionalProperties": false}
     },
     {
       "name": "frog_task_list",
@@ -41,6 +41,47 @@
       "name": "frog_log_tail",
       "description": "Read recent permitted coordination audit events. Local workspace uses Frog's event log; hosted workspace uses the instance's permitted Dash trail, not a claimed copy of Frog's native log.",
       "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "repo_ref": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": false}
+    },
+    {
+      "name": "frog_lock_list",
+      "description": "Read active model leases, optionally scoped to one repository. Inactive historical locks are not represented by the model contract.",
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "repo_ref": {"type": "string"}, "include_inactive": {"type": "boolean"}}, "additionalProperties": false}
+    },
+    {
+      "name": "frog_lock_acquire",
+      "description": "Acquire a fenced exclusive lease with an exact lease id. Conflicts fail without replacing an existing lease.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "scope_key": {"type": "string"}, "lock_kind": {"type": "string"}, "lease_seconds": {"type": "integer"}, "agent": {"type": "string"}, "force": {"type": "boolean"}}, "required": ["scope_key", "lock_kind", "agent"], "additionalProperties": false}
+    },
+    {
+      "name": "frog_lock_release",
+      "description": "Release only the lease named by an exact fencing id. A missing or expired lease fails rather than releasing a replacement.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "lock_id": {"type": ["integer", "string"]}, "force": {"type": "boolean"}, "agent": {"type": "string"}, "reason": {"type": "string"}}, "required": ["lock_id"], "additionalProperties": false}
+    },
+    {
+      "name": "frog_lock_renew",
+      "description": "Renew an active model lease by its fencing id.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "lock_id": {"type": "string"}, "lease_seconds": {"type": "integer"}}, "required": ["lock_id"], "additionalProperties": false}
+    },
+    {
+      "name": "frog_task_claim",
+      "description": "Atomically take ownership, acquire the repository lease and transition a todo task to in_progress.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "slug": {"type": "string"}, "agent": {"type": "string"}, "lock_kind": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "allow_parallel": {"type": "boolean"}, "force": {"type": "boolean"}}, "required": ["slug", "agent"], "additionalProperties": false}
+    },
+    {
+      "name": "frog_task_status",
+      "description": "Read or change a task workflow status from the observed revision. Direct in_progress and done transitions are refused; use claim and fenced finish respectively.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "slug": {"type": "string"}, "workflow_status": {"type": "string"}}, "required": ["slug"], "additionalProperties": false}
+    },
+    {
+      "name": "frog_task_finish",
+      "description": "Verify, then atomically complete a published task and consume its exact lease. Requires fresh fenced build evidence.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+      "inputSchema": {"type": "object", "properties": {"workspace": {"type": "string"}, "slug": {"type": "string"}, "agent": {"type": "string"}, "verify": {"type": "boolean"}, "lease_id": {"type": "string"}}, "required": ["slug", "agent"], "additionalProperties": false}
     }
   ],
   "readAnnotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
