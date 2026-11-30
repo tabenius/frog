@@ -32,14 +32,18 @@ class McpContract(unittest.TestCase):
 
     def test_shared_validator_refuses_unsupported_schema_vocabulary(self):
         # Adding a schema feature requires implementing its stdlib validator too.
+        allowed_types = {'string', 'integer', 'boolean', 'array'}
         for spec in shared_specs():
             schema = spec['inputSchema']
             self.assertFalse(set(schema) - {'type', 'properties', 'required', 'additionalProperties'})
             for rule in schema['properties'].values():
-                self.assertFalse(set(rule) - {'type', 'enum', 'format', 'minimum', 'maximum'})
-                self.assertIn(rule['type'], ('string', 'integer'))
+                self.assertFalse(set(rule) - {'type', 'enum', 'format', 'minimum', 'maximum', 'items'})
+                declared = rule['type'] if isinstance(rule['type'], list) else [rule['type']]
+                self.assertTrue(set(declared) <= allowed_types)
                 if 'format' in rule:
                     self.assertEqual(rule['format'], 'uuid')
+                if 'items' in rule:
+                    self.assertEqual(rule['items']['type'], 'string')
         for args in ([], {'limit': True}, {'limit': 101}, {'limit': 0}, {'unknown': 1}):
             with self.assertRaises(ValueError):
                 validate_arguments('frog_log_tail', args)
@@ -79,3 +83,23 @@ class McpContract(unittest.TestCase):
             self.assertEqual(unavailable['error'], 'view_unavailable')
             invalid = mcp_server.call_tool('dash_read_frog', {'instanceId': 'not-a-uuid'}, config_path=None)
             self.assertEqual(invalid['error'], 'invalid_arguments')
+
+    def test_coordination_tools_declare_write_annotations(self):
+        specs = {spec['name']: spec for spec in shared_specs()}
+        for name in ('frog_lock_list', 'frog_status'):
+            self.assertTrue(specs[name]['annotations']['readOnlyHint'])
+        for name in ('frog_lock_acquire', 'frog_lock_release', 'frog_lock_renew',
+                     'frog_task_claim', 'frog_task_status', 'frog_task_finish'):
+            self.assertFalse(specs[name]['annotations']['readOnlyHint'])
+            self.assertTrue(specs[name]['annotations']['destructiveHint'])
+
+    def test_shared_validator_accepts_lease_and_file_vocabulary(self):
+        validate_arguments('frog_task_claim', {'slug': 'one', 'agent': 'local-client',
+            'files': ['src/a.ts'], 'force': False})
+        validate_arguments('frog_lock_release', {'lock_id': 12})
+        validate_arguments('frog_lock_release', {'lock_id': 'abc'})
+        with self.assertRaises(ValueError):
+            validate_arguments('frog_task_claim', {'slug': 'one', 'agent': 'local-client',
+                'files': [7]})
+        with self.assertRaises(ValueError):
+            validate_arguments('frog_lock_release', {'lock_id': True})

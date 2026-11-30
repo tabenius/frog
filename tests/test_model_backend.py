@@ -349,3 +349,56 @@ class ModelBackendTests(unittest.TestCase):
             result = mcp_server._call_local('frog_task_finish',
                 {'slug':'one','lease_id':'lease'},None)
             self.assertFalse(result['ok'])
+
+    def test_mcp_status_routes_to_model_dispatch(self):
+        backend = self.backend()
+        backend.dispatch = Mock(return_value={'ok': True})
+        with patch.object(mcp_server, '_MODEL_OPTIONS', {'enabled': True}), \
+             patch.object(model_backend, 'Backend', return_value=backend), \
+             patch.object(mcp_server, '_with_conn', side_effect=AssertionError('legacy access')):
+            self.assertTrue(mcp_server._call_local(
+                'frog_task_status', {'slug': 'one', 'workflow_status': 'review'}, None)['ok'])
+        args = backend.dispatch.call_args.args[0]
+        self.assertEqual((args.command, args.task_command, args.slug, args.workflow_status),
+                         ('task', 'status', 'one', 'review'))
+
+    def test_status_summary_uses_model_rows_and_locks_without_files_claim(self):
+        backend = self.backend()
+        backend.client.repositories.return_value = [{'id': 'frog'}, {'id': 'mouseion'}]
+        backend.rows = Mock(return_value=[{'status': 'todo'}, {'status': 'in_progress'},
+                                          {'status': 'in_progress'}])
+        backend.client.locks.return_value = [{'scope': 'frog', 'lease_id': 'a'},
+                                             {'scope': 'mouseion', 'lease_id': 'b'}]
+        payload = backend.status_summary(SimpleNamespace(repo_ref='frog'))
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['repo_path'], 'frog')
+        self.assertEqual(payload['counts'],
+                         {'repos': 2, 'tasks': 3, 'active_locks': 1})
+        self.assertEqual(payload['tasks_by_workflow_status'],
+                         [{'workflow_status': 'in_progress', 'count': 2},
+                          {'workflow_status': 'todo', 'count': 1}])
+        self.assertEqual(payload['unrepresented'], ['files'])
+        self.assertFalse(backend.status_summary(
+            SimpleNamespace(repo_ref='missing'))['ok'])
+
+    def test_agent_whoami_reports_model_actor_without_registry_pretence(self):
+        backend = self.backend()
+        payload = backend.agent_whoami(SimpleNamespace(agent_command='whoami'))
+        self.assertEqual(payload['agent'], 'local-client')
+        self.assertEqual(payload['source'], 'model')
+        self.assertFalse(payload['registered'])
+        self.assertEqual(payload['kind'], 'model-token')
+        with self.assertRaises(model_client.ModelError):
+            backend.agent_whoami(SimpleNamespace(agent_command='register'))
+
+    def test_task_status_dispatch_routes_through_fenced_status_helper(self):
+        backend = self.backend()
+        args = SimpleNamespace(command='task', task_command='status', slug='one',
+                               workflow_status='done', git_status=None, note=None)
+        with self.assertRaises(model_client.ModelError):
+            backend.dispatch(args)
+        backend.client.transition_task.assert_not_called()
+        args.workflow_status = 'review'
+        backend.task_status = Mock(return_value={'ok': True})
+        self.assertTrue(backend.dispatch(args)['ok'])
+        backend.task_status.assert_called_once_with('one', workflow_status='review')

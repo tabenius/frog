@@ -302,12 +302,53 @@ class Backend:
             return self.task_info(slug=args.slug)
         if args.workflow_status == 'done':
             raise ModelError('unsupported_operation', 'use task finish with its exact lease and fresh server verification')
-        row = self.client.task(self.workspace, args.slug)
-        if not row:
-            return dict(ok=False, error='task not found')
-        self.client.transition_task(self.workspace, uuid.uuid4().hex, task_id=args.slug,
-            expected_revision=row['revision'], status=args.workflow_status)
-        return self.task_info(slug=args.slug)
+        # Keep every accepted transition on the same revision-checked path,
+        # including cancellation and idea/todo promotion.
+        return self.task_status(args.slug, workflow_status=args.workflow_status)
+
+    def status_summary(self, args):
+        repo_ref = getattr(args, 'repo_ref', None)
+        repositories = self.client.repositories(self.workspace)
+        known = {row['id'] for row in repositories}
+        if repo_ref and repo_ref not in known:
+            return dict(ok=False, error=f'repo not found: {repo_ref}', source='model')
+        rows = self.rows(repo_ref)
+        by_status = {}
+        for row in rows:
+            by_status[row['status']] = by_status.get(row['status'], 0) + 1
+        locks = self.client.locks(self.workspace)
+        if repo_ref:
+            locks = [lock for lock in locks if lock['scope'] == repo_ref]
+        return {
+            'ok': True,
+            'source': 'model',
+            'repo_path': repo_ref,
+            'counts': {
+                'repos': len(repositories),
+                'tasks': len(rows),
+                'active_locks': len(locks),
+            },
+            'tasks_by_workflow_status': [
+                {'workflow_status': status, 'count': by_status[status]}
+                for status in sorted(by_status)
+            ],
+            # The model has no filesystem registry; never render a zero files
+            # count as if it had been observed.
+            'unrepresented': ['files'],
+        }
+
+    def agent_whoami(self, args):
+        command = getattr(args, 'agent_command', None)
+        if command != 'whoami':
+            raise ModelError('unsupported_operation', 'the model contract exposes the authenticated actor but no agent registry')
+        return {
+            'ok': True,
+            'source': 'model',
+            'agent': 'local-client',
+            'session': os.environ.get('FROG_SESSION') or f"model:{os.uname().nodename}:{os.getpid()}",
+            'registered': False,
+            'kind': 'model-token',
+        }
 
     def dispatch(self, args):
         if args.command == 'provider':
@@ -364,7 +405,7 @@ class Backend:
                 return self.task_edit(slug=args.slug,title=args.title,priority=args.priority,
                     actor=args.actor,repo_ref=args.repo_ref,why=args.why,what=args.what,roi_note=args.roi_note)
             if args.task_command == 'status':
-                return self.task_status(args.slug,workflow_status=args.workflow_status,git_status=args.git_status,note=args.note)
+                return self.status(args)
             if args.task_command == 'dependency':
                 return self.task_dependency(args.slug, args.depends_on_slug, remove=getattr(args, 'remove', False))
             if args.task_command == 'conflict':
@@ -391,8 +432,10 @@ class Backend:
                 return dict(ok=True, history=self.client.task_history(self.workspace, args.slug))
             if args.task_command == 'finish':
                 return self.finish(args)
-            if args.task_command == 'status':
-                return self.status(args)
+        if args.command == 'status':
+            return self.status_summary(args)
+        if args.command == 'agent':
+            return self.agent_whoami(args)
         if args.command == 'repo' and args.repo_command == 'list':
             return {'ok':True,'repos':self.repo_tree_snapshot()['repos']}
         raise ModelError('unsupported_operation',f'{args.command} operation is not supported by the model contract; select --legacy-storage explicitly')
