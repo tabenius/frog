@@ -467,5 +467,10 @@ reconciliation of those writes, not just pointing at the old database.
   or TypeScript rewrites follow the working migration, not the reverse.
 
 Current local verification covers native planner/legacy tests and both WASM
-build targets. Generated TS bindings, runtime differential execution and a
-full importer remain follow-up implementation work.
+build targets. A bounded D1 bridge now validates a plan before converting it to
+one `db.batch()` envelope: scalar parameters only, one statement per entry,
+bounded statement/SQL/parameter sizes, and native parity tests for the mapped
+batch. Generated TS bindings, execution inside a Worker, typed WIT errors,
+trusted execution context and a full importer remain follow-up implementation
+work. The D1 bridge does not claim that Workers runs the component model
+natively.

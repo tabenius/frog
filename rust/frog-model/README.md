@@ -1,7 +1,8 @@
 # Frog model (experimental)
 
 Portable Rust requests, validation and SQL operation plans; native SQLite,
-core WASM for Cloudflare D1, and typed WASI Preview-2/WIT planning exports.
+a bounded D1 `db.batch()` mapping bridge, core WASM for Cloudflare D1, and typed
+WASI Preview-2/WIT planning exports.
 
 See [migration contracts, tests and integration gates](../../docs/MODEL-MIGRATION.md).
 This is not yet the production Python Frog engine or a complete lock service.
