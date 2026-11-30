@@ -411,6 +411,37 @@ Verified on the 2026-11-30 snapshot: target verified, no blockers; this branch's
 server served it in an isolated network namespace and the CLI read the task list and
 a task's 45 history entries.
 
+## Merge into a live model workspace (the cutover path)
+
+The live model already holds model-native work, so cutover merges instead of
+replacing (owner policy, 2026-11-30): **the live model stays authoritative for
+everything it already has.**
+
+```bash
+frog-model-migrate merge --source /explicit/final-legacy-snapshot.db --workspace local \
+  --checkpoint /explicit/staging.db --into /explicit/live-model.db --target /explicit/new/model.db
+```
+
+`merge` (`frog.migration-merge.v1`, data `20261130-6`) re-verifies the checkpoint,
+reads `--into` through a consistent copy (never written), brings the copy to the
+server's start-up schema, and adds from the checkpoint:
+
+- repositories and tasks the live workspace does not have, with details and seed
+  receipts; a provider identity only when no live task already uses it;
+- dependency edges that involve an added task (edges between live tasks are the
+  live model's business and are not resurrected);
+- conflicts not already present, and all imported task history.
+
+Tasks both sides have are reported in `differences` (status, assignee, priority,
+repository; titles flagged only) and never applied. The merge proves, table by
+table, that the result equals the live rows plus exactly the planned rows, checks
+foreign keys and integrity, writes the target exclusively and verifies the written
+file. It refuses a workspace that already holds imported history (merge once).
+
+Rehearsal on 2026-11-30 (live model copy + legacy snapshot): added 89 tasks, 9
+repositories, 8 edges, 20 conflicts, 2,404 history rows; kept 151 live tasks and
+36 edges; 18 tasks differ (18 status, 7 assignee); live rows unchanged; no blockers.
+
 ## Durable staging checkpoints and read-only resume
 
 First capture an explicit source snapshot so later live edits do not change the
