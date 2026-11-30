@@ -1,9 +1,11 @@
-// Proof Worker: the generated frog:model bindings running in workerd. Local only
+// Proof Worker: the generated frog:model bindings and D1 execution in workerd. Local only
 // (`npm run worker:test`); never deployed.
 {
   "name": "frog-model-bindings-check",
   "main": "index.js",
   "compatibility_date": "2026-10-01",
   "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
-  "send_metrics": false
+  "send_metrics": false,
+  // Local D1 only (wrangler dev --persist-to a fresh directory); this id is never real.
+  "d1_databases": [{ "binding": "DB", "database_name": "frog-model-parity", "database_id": "00000000-0000-0000-0000-000000000000" }]
 }
