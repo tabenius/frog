@@ -1,4 +1,4 @@
-package frog:model@0.2.0;
+package frog:model@0.3.0;
 
 interface types {
     record register-repo { repo-id: string, title: string }
@@ -25,6 +25,9 @@ interface types {
     record acquire-lock { scope: string, lease-id: string, ttl-seconds: u32 }
     record release-lock { scope: string, lease-id: string }
     record locks-query { limit: u32, after: option<string> }
+    // Take over another actor's task with the destination repo's exact lease (0.3.0).
+    record take-over-task { task-id: string, expected-revision: u32, expected-assignee: option<string>, lease-id: string, reason: string }
+    record task-takeovers { task-id: string, limit: u32, after: option<string> }
     variant command {
         register-repo(register-repo), create-task(create-task), claim-task(claim-task),
         transition-task(transition-task), cancel-task(cancel-task),
@@ -33,12 +36,26 @@ interface types {
         edit-task(edit-task), edit-task-fields(edit-task-fields), task-details(string),
         provider-import(provider-import), provider-outbox(provider-outbox),
         record-verification(record-verification), verifications(string),
-        acquire-lock(acquire-lock), release-lock(release-lock), locks(locks-query)
+        acquire-lock(acquire-lock), release-lock(release-lock), locks(locks-query),
+        take-over-task(take-over-task), task-takeovers(task-takeovers)
     }
     record request { workspace-id: string, actor: string, operation-id: string, command: command }
     variant parameter { null, text(string), integer(s64) }
     record statement { sql: string, params: list<parameter> }
     record plan { schema: string, read-only: bool, result-kind: string, statements: list<statement> }
+    // Why a request failed, by what the caller can do (frog_model::ErrorKind; the model
+    // server's {code, reason}). The pure planner returns only `invalid`; hosts that execute
+    // plans report the others with the same type.
+    variant model-error {
+        // The request is wrong: fix it.
+        invalid(string),
+        // Valid, but the model's current state or policy forbids it.
+        refused(string),
+        // The store failed; retrying later may work.
+        storage(string),
+        // A data format version the model does not support without explicit migration.
+        unsupported-format(string),
+    }
 }
 
 interface tracing {
@@ -47,9 +64,9 @@ interface tracing {
 }
 
 interface planner {
-    use types.{request, plan};
+    use types.{request, plan, model-error};
     // Pure validation/planning. Host auth and atomic execution are mandatory.
-    plan-operation: func(input: request) -> result<plan, string>;
+    plan-operation: func(input: request) -> result<plan, model-error>;
 }
 
 world model-planner {

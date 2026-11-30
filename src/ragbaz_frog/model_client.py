@@ -129,6 +129,8 @@ class ModelClient:
             return ModelError("invalid_request", reason, status=status)
         if code == "refused":
             return ModelError("refused", reason, status=status)
+        if code == "unsupported-format":
+            return ModelError("unsupported_format", reason, status=status)
         if code == "storage":
             return ModelError("unavailable", f"storage operation failed: {reason}" if reason and reason != "storage operation failed" else "storage operation failed", status=status)
         return None

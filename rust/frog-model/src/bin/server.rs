@@ -394,7 +394,7 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
 fn failure(kind: frog_model::ErrorKind, reason: &str) -> Response<Full<Bytes>> {
     let (status, error) = match kind {
         frog_model::ErrorKind::Invalid => (StatusCode::BAD_REQUEST, reason),
-        frog_model::ErrorKind::Refused => (StatusCode::CONFLICT, reason),
+        frog_model::ErrorKind::Refused | frog_model::ErrorKind::UnsupportedFormat => (StatusCode::CONFLICT, reason),
         frog_model::ErrorKind::Storage => (StatusCode::SERVICE_UNAVAILABLE, "storage operation failed"),
     };
     response(status, json!({"error": error, "code": kind.code(), "reason": reason}))
@@ -475,6 +475,7 @@ mod tests {
         for (kind, status, error) in [
             (frog_model::ErrorKind::Invalid, StatusCode::BAD_REQUEST, "why"),
             (frog_model::ErrorKind::Refused, StatusCode::CONFLICT, "why"),
+            (frog_model::ErrorKind::UnsupportedFormat, StatusCode::CONFLICT, "why"),
             (frog_model::ErrorKind::Storage, StatusCode::SERVICE_UNAVAILABLE, "storage operation failed"),
         ] {
             let reply = failure(kind, "why");
