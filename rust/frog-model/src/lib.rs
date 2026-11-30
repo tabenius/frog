@@ -961,3 +961,5 @@ pub mod migration_projection;
 pub mod migration_checkpoint;
 #[cfg(feature = "sqlite")]
 pub mod migration_apply;
+#[cfg(feature = "sqlite")]
+pub mod migration_merge;
