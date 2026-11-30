@@ -104,6 +104,34 @@ class Workflow(unittest.TestCase):
         r = store.task_finish(self.conn, slug="b", agent="x", verify=False)
         self.assertEqual(r["unblocked"], ["c"])
 
+    def test_remove_dependency_logs_event_and_is_idempotent(self):
+        mk(self.conn, "base")
+        mk(self.conn, "dependent")
+        store.task_add_dependency(self.conn, "dependent", "base", "depends_on")
+        first = store.task_remove_dependency(self.conn, "dependent", "base")
+        self.assertTrue(first["removed"])
+        self.assertEqual([], first["dependencies"])
+        second = store.task_remove_dependency(self.conn, "dependent", "base")
+        self.assertFalse(second["removed"])
+        kinds = [row[0] for row in self.conn.execute(
+            "SELECT kind FROM event_log WHERE task_slug = 'dependent'")]
+        self.assertIn("task.dependency", kinds)
+        self.assertIn("task.dependency_removed", kinds)
+
+    def test_remove_conflict_logs_event_and_is_idempotent(self):
+        mk(self.conn, "a")
+        mk(self.conn, "b")
+        store.task_add_conflict(self.conn, "a", "b", "shared file")
+        first = store.task_remove_conflict(self.conn, "a", "b")
+        self.assertTrue(first["removed"])
+        self.assertEqual([], first["conflicts"])
+        second = store.task_remove_conflict(self.conn, "a", "b")
+        self.assertFalse(second["removed"])
+        kinds = [row[0] for row in self.conn.execute(
+            "SELECT kind FROM event_log WHERE task_slug = 'a'")]
+        self.assertIn("task.conflict", kinds)
+        self.assertIn("task.conflict_removed", kinds)
+
     def test_release_records_audit_metadata(self):
         lock = store.lock_acquire(
             self.conn,

@@ -2218,14 +2218,16 @@ def build_parser() -> argparse.ArgumentParser:
     task_status.add_argument("--workflow-status")
     task_status.add_argument("--git-status")
     task_status.add_argument("--note")
-    task_dep = task_sub.add_parser("dependency", help="Add a task dependency")
+    task_dep = task_sub.add_parser("dependency", help="Add or remove a task dependency")
     task_dep.add_argument("slug")
     task_dep.add_argument("depends_on_slug")
     task_dep.add_argument("--relation", default="depends_on")
-    task_conflict = task_sub.add_parser("conflict", help="Add a task conflict")
+    task_dep.add_argument("--remove", action="store_true", help="Remove this dependency instead of adding it")
+    task_conflict = task_sub.add_parser("conflict", help="Add or remove a task conflict")
     task_conflict.add_argument("slug")
     task_conflict.add_argument("conflicts_with_slug")
     task_conflict.add_argument("--reason")
+    task_conflict.add_argument("--remove", action="store_true", help="Remove this conflict instead of adding it")
     task_tag = task_sub.add_parser("tag", help="Add tags to a task")
     task_tag.add_argument("slug")
     task_tag.add_argument("tags", nargs="+")
@@ -3063,8 +3065,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.task_command == "status":
                 return _emit(store.task_set_status(conn, slug=args.slug, workflow_status=args.workflow_status, git_status=args.git_status, note=args.note), args.json)
             if args.task_command == "dependency":
+                if getattr(args, "remove", False):
+                    return _emit(store.task_remove_dependency(conn, args.slug, args.depends_on_slug), args.json)
                 return _emit(store.task_add_dependency(conn, args.slug, args.depends_on_slug, args.relation), args.json)
             if args.task_command == "conflict":
+                if getattr(args, "remove", False):
+                    return _emit(store.task_remove_conflict(conn, args.slug, args.conflicts_with_slug), args.json)
                 return _emit(store.task_add_conflict(conn, args.slug, args.conflicts_with_slug, args.reason), args.json)
             if args.task_command == "tag":
                 return _emit(store.task_add_tags(conn, args.slug, args.tags), args.json)

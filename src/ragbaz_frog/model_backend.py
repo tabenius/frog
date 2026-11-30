@@ -157,6 +157,14 @@ class Backend:
                 expected_revision=row['revision'],status=workflow_status)
         return self.task_info(slug=slug)
 
+    def task_dependency(self, slug, depends_on, *, remove=False):
+        row = self.client.task(self.workspace, slug)
+        if not row:
+            return dict(ok=False, error='task not found')
+        self.client.depend(self.workspace, uuid.uuid4().hex,
+            task_id=slug, depends_on=depends_on, block=not remove)
+        return self.task_info(slug=slug)
+
     def provider_sync_in(self, conn, source, items):
         import hashlib
         if not isinstance(items, list):
@@ -339,6 +347,10 @@ class Backend:
                     actor=args.actor,repo_ref=args.repo_ref,why=args.why,what=args.what,roi_note=args.roi_note)
             if args.task_command == 'status':
                 return self.task_status(args.slug,workflow_status=args.workflow_status,git_status=args.git_status,note=args.note)
+            if args.task_command == 'dependency':
+                return self.task_dependency(args.slug, args.depends_on_slug, remove=getattr(args, 'remove', False))
+            if args.task_command == 'conflict':
+                raise ModelError('unsupported_operation', 'model tasks do not carry conflict edges; select --legacy-storage explicitly')
             if args.task_command == 'verify':
                 return self.verify(args.slug,args.target)
             if args.task_command == 'claim':

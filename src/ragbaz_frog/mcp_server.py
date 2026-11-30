@@ -285,6 +285,32 @@ def _native_tool_specs() -> list[dict]:
             },
         },
         {
+            "name": "frog_task_dependency_remove",
+            "description": "Remove a task dependency edge, logged as an event.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace": {"type": "string"},
+                    "slug": {"type": "string"},
+                    "depends_on": {"type": "string"},
+                },
+                "required": ["slug", "depends_on"],
+            },
+        },
+        {
+            "name": "frog_task_conflict_remove",
+            "description": "Remove a task conflict edge, logged as an event.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace": {"type": "string"},
+                    "slug": {"type": "string"},
+                    "conflicts_with": {"type": "string"},
+                },
+                "required": ["slug", "conflicts_with"],
+            },
+        },
+        {
             "name": "frog_lock_acquire",
             "description": "Acquire a coordination lock (atomic; conflicts return ok=false).",
             "inputSchema": {
@@ -646,6 +672,14 @@ def _call_local(tool_name: str, arguments: dict, workspace: dict | None):
                 arguments["slug"],
                 arguments["depends_on"],
                 arguments.get("relation", "depends_on"),
+            )
+        if tool_name == "frog_task_dependency_remove":
+            return store.task_remove_dependency(
+                conn, arguments["slug"], arguments["depends_on"]
+            )
+        if tool_name == "frog_task_conflict_remove":
+            return store.task_remove_conflict(
+                conn, arguments["slug"], arguments["conflicts_with"]
             )
         if tool_name == "frog_lock_acquire":
             return store.lock_acquire(

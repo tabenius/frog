@@ -852,19 +852,21 @@ Update or show task status
 
 ### `frog task dependency`
 
-Add a task dependency
+Add or remove a task dependency
 
 - `slug`
 - `depends_on_slug`
 - `--relation`
+- `--remove` (remove this dependency instead of adding it)
 
 ### `frog task conflict`
 
-Add a task conflict
+Add or remove a task conflict
 
 - `slug`
 - `conflicts_with_slug`
 - `--reason`
+- `--remove` (remove this conflict instead of adding it)
 
 ### `frog task tag`
 
