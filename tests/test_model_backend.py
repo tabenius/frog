@@ -35,6 +35,18 @@ class ModelBackendTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 model_backend.settings(config_path=str(config))
 
+    def test_dependency_removal_uses_native_depend_command(self):
+        backend = self.backend()
+        backend.client.task.return_value = {'id': 'one', 'revision': 7}
+        backend.task_info = Mock(return_value={'ok': True})
+        result = backend.task_dependency('one', 'zero', remove=True)
+        self.assertTrue(result['ok'])
+        self.assertEqual(backend.client.depend.call_args.kwargs['task_id'], 'one')
+        self.assertEqual(backend.client.depend.call_args.kwargs['depends_on'], 'zero')
+        self.assertFalse(backend.client.depend.call_args.kwargs['block'])
+        backend.task_dependency('one', 'zero')
+        self.assertTrue(backend.client.depend.call_args.kwargs['block'])
+
     def test_edit_uses_revision_and_preserves_metadata(self):
         backend = self.backend()
         backend.client.task.return_value = {'id':'one','revision':7,'status':'review','priority':1}

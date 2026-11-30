@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 from _util import fresh_db
-from ragbaz_frog import mcp_server
+from ragbaz_frog import mcp_server, store
 
 
 class McpWorkflow(unittest.TestCase):
@@ -17,8 +17,9 @@ class McpWorkflow(unittest.TestCase):
     def test_specs_list_workflow_verbs(self):
         names = {s["name"] for s in mcp_server._tool_specs()}
         for n in ("frog_task_claim", "frog_task_finish", "frog_task_create",
-                  "frog_task_edit", "frog_task_dependency", "frog_lock_acquire",
-                  "frog_lock_release"):
+                  "frog_task_edit", "frog_task_dependency",
+                  "frog_task_dependency_remove", "frog_task_conflict_remove",
+                  "frog_lock_acquire", "frog_lock_release"):
             self.assertIn(n, names)
 
     def test_create_claim_finish_over_mcp(self):
@@ -75,6 +76,26 @@ class McpWorkflow(unittest.TestCase):
             {"lock_id": lid, "agent": "codex", "reason": "done"},
         )
         self.assertTrue(rel["ok"])
+
+    def test_edge_removal_over_mcp(self):
+        self._call("frog_task_create", {"slug": "ra", "title": "A"})
+        self._call("frog_task_create", {"slug": "rb", "title": "B"})
+        self._call("frog_task_dependency",
+                   {"slug": "rb", "depends_on": "ra"})
+        removed = self._call("frog_task_dependency_remove",
+                             {"slug": "rb", "depends_on": "ra"})
+        self.assertTrue(removed["ok"], removed)
+        self.assertEqual([], removed["dependencies"])
+
+        conn = store.connect(self.ws["db"])
+        try:
+            store.task_add_conflict(conn, "ra", "rb", "shared file")
+        finally:
+            conn.close()
+        removed = self._call("frog_task_conflict_remove",
+                             {"slug": "ra", "conflicts_with": "rb"})
+        self.assertTrue(removed["ok"], removed)
+        self.assertEqual([], removed["conflicts"])
 
 
 if __name__ == "__main__":

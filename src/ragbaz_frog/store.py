@@ -4744,6 +4744,46 @@ def task_add_conflict(
     return task_info(conn, slug)
 
 
+def task_remove_dependency(conn, slug: str, depends_on_slug: str) -> dict:
+    cur = conn.execute(
+        "DELETE FROM task_dependencies WHERE task_slug = ? AND depends_on_slug = ?",
+        (slug, depends_on_slug),
+    )
+    removed = cur.rowcount > 0
+    if removed:
+        record_event(
+            conn,
+            kind="task.dependency_removed",
+            summary=f"{slug} no longer depends on {depends_on_slug}",
+            task_slug=slug,
+            payload={"depends_on_slug": depends_on_slug},
+        )
+    conn.commit()
+    info = task_info(conn, slug)
+    info["removed"] = removed
+    return info
+
+
+def task_remove_conflict(conn, slug: str, conflicts_with_slug: str) -> dict:
+    cur = conn.execute(
+        "DELETE FROM task_conflicts WHERE task_slug = ? AND conflicts_with_slug = ?",
+        (slug, conflicts_with_slug),
+    )
+    removed = cur.rowcount > 0
+    if removed:
+        record_event(
+            conn,
+            kind="task.conflict_removed",
+            summary=f"{slug} no longer conflicts with {conflicts_with_slug}",
+            task_slug=slug,
+            payload={"conflicts_with_slug": conflicts_with_slug},
+        )
+    conn.commit()
+    info = task_info(conn, slug)
+    info["removed"] = removed
+    return info
+
+
 def task_add_tags(conn, slug: str, tags: list[str]) -> dict:
     now = utc_now_iso()
     for tag in sorted({tag for tag in tags if tag}):
