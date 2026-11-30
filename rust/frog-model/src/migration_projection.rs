@@ -11,6 +11,9 @@ use std::{collections::{BTreeMap, BTreeSet}, path::Path};
 const SCHEMA: &str = include_str!("../sql/0004_migration_projection.sql");
 const DEPENDENCY_TIME_SCHEMA: &str = include_str!("../sql/0006_dependency_observation_time.sql");
 const HISTORY_PROVENANCE_SCHEMA: &str = include_str!("../sql/0008_migration_history.sql");
+const ALIAS_SCHEMA: &str = include_str!("../sql/0010_migration_repo_aliases.sql");
+/// Tasks without a legacy repository go here (the live model uses the same id).
+pub const UNSCOPED_REPO: &str = "legacy:unscoped";
 const HISTORY_ACTOR: &str = "migration-projection";
 
 /// One imported history entry (frog_model_task_history), as read from the legacy source
@@ -33,7 +36,7 @@ struct HistoryRow {
     origin_host: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Finding {
     pub code: String,
@@ -148,32 +151,75 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
     let transaction = destination.transaction().map_err(error)?;
     transaction.execute_batch(SCHEMA).map_err(error)?;
     transaction.execute_batch(DEPENDENCY_TIME_SCHEMA).map_err(error)?;
+    transaction.execute_batch(ALIAS_SCHEMA).map_err(error)?;
     transaction.execute("INSERT INTO frog_model_workspaces VALUES(?1,'Disposable legacy projection')", [&context.workspace_id]).map_err(error)?;
     let mut expected = Vec::new();
     let mut findings = Findings::new();
     let mut repos = BTreeMap::new();
+    let mut aliases: Vec<(String, String, bool)> = Vec::new();  // (repo_id, path, is_root)
     if required(inventory, "repos", &["repo_path", "repo_key", "name", "created_at", "updated_at"]) {
-        let mut statement = source.prepare("SELECT repo_path,name,repo_key,created_at,updated_at,
-            count(*) OVER(PARTITION BY repo_key),count(*) OVER(PARTITION BY repo_path) FROM repos ORDER BY repo_key,repo_path").map_err(error)?;
+        // One model repository per git identity (repo_key): legacy Frog registered
+        // subfolders and clones of a repository as separate rows. The shortest path is
+        // the root (its name is the title); times span the group; every path is an alias.
+        let mut statement = source.prepare("SELECT repo_path,name,repo_key,created_at,updated_at FROM repos
+            ORDER BY repo_key,length(repo_path),repo_path").map_err(error)?;
         let mut rows = statement.query([]).map_err(error)?;
+        let mut groups: Vec<Vec<Repository>> = Vec::new();
         while let Some(row) = rows.next().map_err(error)? {
-            if row.get::<_, i64>(5).map_err(error)? > 1 || row.get::<_, i64>(6).map_err(error)? > 1 {
-                finding(&mut findings, "repository_identity_ambiguous", "repos", 1);
-                continue;
-            }
             let repo = match read_repository(row) {
-                Ok(repo) => repo,
+                Ok(repo) if !repo.repo_id.is_empty() => repo,
+                Ok(_) => { finding(&mut findings, "repository_identity_missing", "repos", 1); continue; }
                 Err(_) => { finding(&mut findings, "repository_required_value_invalid", "repos", 1); continue; }
             };
-            let plan = match import_plan::plan(context, Seed::Repository(repo)) {
+            match groups.last_mut() {
+                Some(group) if group[0].repo_id == repo.repo_id => group.push(repo),
+                _ => groups.push(vec![repo]),
+            }
+        }
+        for group in groups {
+            let times = |pick: fn(&Repository) -> &String| -> Vec<String> {
+                group.iter().filter_map(|r| import_rules::utc_timestamp(pick(r)).ok()).collect() };
+            // A single path keeps its seed unchanged (stable operation ids); a merged group
+            // spans its members' normalized times.
+            let mut merged = group[0].clone();
+            if group.len() > 1 {
+                if let Some(first) = times(|r| &r.created_at).into_iter().min() { merged.created_at = first; }
+                if let Some(last) = times(|r| &r.updated_at).into_iter().max() { merged.updated_at = last; }
+            }
+            if group.len() > 1 { finding(&mut findings, "repository_paths_merged", "repos", (group.len() - 1) as u64); }
+            let plan = match import_plan::plan(context, Seed::Repository(merged)) {
                 Ok(plan) => plan,
-                Err(_) => { finding(&mut findings, "repository_rejected_by_import_plan", "repos", 1); continue; }
+                Err(_) => { finding(&mut findings, "repository_rejected_by_import_plan", "repos", group.len() as u64); continue; }
             };
-            if let Seed::Repository(repo) = &plan.normalized { repos.insert(repo.source_path.clone(), repo.repo_id.clone()); }
+            if let Seed::Repository(repo) = &plan.normalized {
+                for (index, member) in group.iter().enumerate() {
+                    repos.insert(member.source_path.clone(), repo.repo_id.clone());
+                    aliases.push((repo.repo_id.clone(), member.source_path.clone(), index == 0));
+                }
+            }
             execute(&transaction, &plan)?;
             expected.push(expectation(plan));
         }
     } else { finding(&mut findings, "repository_schema_incomplete", "repos", source_rows(inventory, "repos")); }
+    // Tasks without a legacy repository share one explicit repository.
+    let mut unscoped = false;
+    if required(inventory, "tasks", &["repo_path", "created_at", "updated_at"]) {
+        let (count, first, last): (i64, Option<String>, Option<String>) = source.query_row(
+            "SELECT count(*),min(created_at),max(updated_at) FROM tasks WHERE repo_path IS NULL", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(error)?;
+        if count > 0 {
+            let repo = Repository { repo_id: UNSCOPED_REPO.into(), title: "Unscoped (legacy)".into(), source_path: "(no repository)".into(),
+                created_at: first.unwrap_or_default(), updated_at: last.unwrap_or_default() };
+            match import_plan::plan(context, Seed::Repository(repo)) {
+                Ok(plan) => {
+                    execute(&transaction, &plan)?;
+                    expected.push(expectation(plan));
+                    unscoped = true;
+                    finding(&mut findings, "task_repository_unscoped", "tasks", count as u64);
+                }
+                Err(_) => finding(&mut findings, "repository_rejected_by_import_plan", "tasks", count as u64),
+            }
+        }
+    }
     let mut task_ids = BTreeSet::new();
     if has(inventory, "tasks", "revision") {
         finding(&mut findings, "source_revision_requires_explicit_mapping", "tasks", source_rows(inventory, "tasks"));
@@ -188,10 +234,13 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
             if row.get::<_, i64>(14).map_err(error)? > 1 {
                 finding(&mut findings, "task_identity_ambiguous", "tasks", 1); continue;
             }
-            let task = match read_task(row, &repos) {
+            let task = match read_task(row, &repos, unscoped) {
                 Ok(task) => task,
                 Err(code) => { finding(&mut findings, code, "tasks", 1); continue; }
             };
+            if row.get::<_, Option<String>>(4).map_err(error)?.as_deref() == Some("blocked") {
+                finding(&mut findings, "status_blocked_mapped_to_idea", "tasks", 1);
+            }
             if task.provider.is_some() && row.get::<_, i64>(15).map_err(error)? > 1 {
                 finding(&mut findings, "provider_identity_ambiguous", "tasks", 1); continue;
             }
@@ -226,6 +275,17 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
             expected.push(expectation(plan));
         }
     } else { finding(&mut findings, "dependency_schema_incomplete", "task_dependencies", source_rows(inventory, "task_dependencies")); }
+    for (repo_id, path, root) in &aliases {
+        transaction.execute("INSERT INTO frog_migration_repo_aliases VALUES(?1,?2,?3,?4)",
+            params![context.workspace_id, repo_id, path, i64::from(*root)]).map_err(error)?;
+    }
+    let mut stored: Vec<(String, String, bool)> = transaction.prepare("SELECT repo_id,source_path,is_root FROM frog_migration_repo_aliases WHERE workspace_id=?1")
+        .map_err(error)?.query_map([&context.workspace_id], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? == 1))).map_err(error)?
+        .collect::<Result<_, _>>().map_err(error)?;
+    let mut wanted = aliases.clone();
+    stored.sort();
+    wanted.sort();
+    if stored != wanted { return Err("repository alias reconciliation failed".into()); }
     let (history, skipped_history) = import_history(source, inventory, context, &task_ids, &transaction, &mut findings)?;
     let conflicts = import_conflicts(source, inventory, context, &task_ids, &transaction, &mut findings)?;
     work_state_findings(source, inventory, &mut findings)?;
@@ -242,12 +302,15 @@ fn project_into(source: &Connection, inventory: &Inventory, context: &Context, d
         || conflicts_destination_sha256 != conflicts_source_sha256 {
         return Err("model projection changed after commit".into());
     }
-    let repositories = repos.len() as u64;
+    // Repositories are model repositories (merged by identity, plus legacy:unscoped);
+    // merged legacy paths are aliases, not skipped rows.
+    let repositories = expected.iter().filter(|e| matches!(e.seed, Seed::Repository(_))).count() as u64;
+    let mapped_paths = repos.len() as u64;
     let tasks = task_ids.len() as u64;
     let dependencies = expected.iter().filter(|e| matches!(e.seed, Seed::Dependency(_))).count() as u64;
     let providers = expected.iter().filter(|e| matches!(&e.seed, Seed::Task(task) if task.provider.is_some())).count() as u64;
     Ok(ModelProjection { repositories, tasks, dependencies, providers,
-        skipped_repositories: source_rows(inventory, "repos").saturating_sub(repositories),
+        skipped_repositories: source_rows(inventory, "repos").saturating_sub(mapped_paths),
         skipped_tasks: source_rows(inventory, "tasks").saturating_sub(tasks),
         skipped_dependencies: source_rows(inventory, "task_dependencies").saturating_sub(dependencies),
         history: history.len() as u64, skipped_history, history_source_sha256, history_destination_sha256,
@@ -478,17 +541,24 @@ fn read_repository(row: &Row<'_>) -> rusqlite::Result<Repository> {
     Ok(Repository { source_path: row.get(0)?, title: row.get(1)?, repo_id: row.get(2)?, created_at: row.get(3)?, updated_at: row.get(4)? })
 }
 
-fn read_task(row: &Row<'_>, repos: &BTreeMap<String, String>) -> Result<Task, &'static str> {
+fn read_task(row: &Row<'_>, repos: &BTreeMap<String, String>, unscoped: bool) -> Result<Task, &'static str> {
     let value = |index| row.get::<_, String>(index).map_err(|_| "task_required_value_invalid");
     let nullable = |index| row.get::<_, Option<String>>(index).map_err(|_| "task_optional_value_invalid");
-    let repo_id = repos.get(&value(1)?).ok_or("task_repository_not_projected")?.clone();
+    let repo_id = match nullable(1)? {
+        Some(path) => repos.get(&path).ok_or("task_repository_not_projected")?.clone(),
+        None if unscoped => UNSCOPED_REPO.to_string(),
+        None => return Err("task_repository_not_projected"),
+    };
+    // The model has no manual block: a legacy `blocked` task becomes backlog (`idea`),
+    // which cannot be claimed, rather than `todo`, which could.
+    let status = match value(4)?.as_str() { "blocked" => "idea".to_string(), other => other.to_string() };
     let provider = match (nullable(12)?, nullable(13)?) {
         (None, None) => None,
         (Some(source), Some(external_id)) if !source.is_empty() && !external_id.is_empty() => Some(Provider { source, external_id }),
         _ => return Err("provider_identity_incomplete"),
     };
     Ok(Task { task_id: value(0)?, repo_id, title: value(2)?, priority: import_rules::priority(&value(3)?)?,
-        status: value(4)?, assignee: nullable(5)?, created_at: value(6)?, updated_at: value(7)?, status_observed_at: value(8)?,
+        status, assignee: nullable(5)?, created_at: value(6)?, updated_at: value(7)?, status_observed_at: value(8)?,
         why: nullable(9)?, what_text: nullable(10)?, roi_note: nullable(11)?, provider })
 }
 
@@ -653,7 +723,7 @@ mod tests {
         let mut rows = statement.query([]).unwrap();
         let mut ids = BTreeSet::new();
         while let Some(row) = rows.next().unwrap() {
-            let task = read_task(row,&repos).unwrap();
+            let task = read_task(row,&repos,false).unwrap();
             ids.insert(task.task_id.clone());
             expected.push(expectation(import_plan::plan(context,Seed::Task(task)).unwrap()));
         }
@@ -730,28 +800,38 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_status_provider_or_metadata_values_are_counted_and_remain_archived() {
+    fn blocked_becomes_idea_and_incomplete_providers_are_counted_and_archived() {
         let source = source();
         source.execute_batch("UPDATE tasks SET workflow_status='blocked' WHERE slug='active';
             UPDATE tasks SET source='github',external_id=NULL WHERE slug='ready';").unwrap();
         let (inventory,context,mut destination) = setup(&source);
         let result = project_into(&source,&inventory,&context,&mut destination).unwrap();
-        assert_eq!(result.tasks,1);
-        assert_eq!(result.skipped_tasks,2);
-        assert_eq!(result.skipped_dependencies,2);
+        assert_eq!((result.tasks,result.skipped_tasks),(2,1));
         assert!(result.findings.iter().any(|f|f.code=="provider_identity_incomplete"));
+        assert!(result.findings.iter().any(|f|f.code=="status_blocked_mapped_to_idea" && f.count==1));
+        // Backlog, not claimable work: a manual block must not become `todo`.
+        assert_eq!(destination.query_row("SELECT status FROM frog_model_tasks WHERE task_id='active'",[],|r|r.get::<_,String>(0)).unwrap(),"idea");
         assert!(migration_simulation::verify(&destination,&inventory).unwrap().verified);
         assert_eq!(inventory.tables.iter().find(|t|t.name=="tasks").unwrap().rows,3);
     }
 
     #[test]
-    fn ambiguous_repository_and_provider_identities_are_not_arbitrarily_selected() {
+    fn repository_paths_of_one_identity_merge_and_provider_identities_stay_unambiguous() {
         let source = source();
         source.execute_batch("INSERT INTO repos(repo_path,name,repo_key,created_at,updated_at)
-            VALUES('/other','Other','repo:frog','2026-10-20T00:00:00Z','2026-10-20T00:00:00Z');").unwrap();
+            VALUES('/private/frog/node_modules/pkg','pkg','repo:frog','2026-10-19T00:00:00Z','2026-10-22T00:00:00Z');").unwrap();
         let (inventory,context,mut destination) = setup(&source);
         let result = project_into(&source,&inventory,&context,&mut destination).unwrap();
-        assert_eq!((result.repositories,result.tasks,result.skipped_repositories),(0,0,2));
+        assert_eq!((result.repositories,result.tasks,result.skipped_repositories),(1,3,0));
+        assert!(result.findings.iter().any(|f|f.code=="repository_paths_merged" && f.count==1));
+        let (title,created,updated): (String,String,String) = destination.query_row(
+            "SELECT r.title,o.source_created_at,o.source_updated_at FROM frog_model_repos r JOIN frog_migration_repo_origins o USING(workspace_id,repo_id)",
+            [],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(title,"Frog","the root (shortest path) names the repository");
+        assert_eq!((created.as_str(),updated.as_str()),("2026-10-19T00:00:00Z","2026-10-22T00:00:00Z"),"times span the group");
+        let aliases: Vec<(String,i64)> = destination.prepare("SELECT source_path,is_root FROM frog_migration_repo_aliases ORDER BY source_path").unwrap()
+            .query_map([],|r|Ok((r.get(0)?,r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(aliases,vec![("/private/frog".into(),1),("/private/frog/node_modules/pkg".into(),0)]);
         let source = self::source();
         source.execute_batch("DROP INDEX idx_tasks_source_extid; UPDATE tasks SET source='github',external_id='owner/repo#1' WHERE slug='finished';").unwrap();
         let (inventory,context,mut destination) = setup(&source);
@@ -806,7 +886,7 @@ mod tests {
             let (inventory,context,mut destination) = setup(&source);
             project_into(&source,&inventory,&context,&mut destination).unwrap();
             let expected = expected_from_fixture(&source,&context);
-            assert!(reconcile(&destination,&context,&expected,0,0).is_ok(),"unmodified fixture must reconcile");
+            if let Err(e) = reconcile(&destination,&context,&expected,0,0) { panic!("unmodified fixture must reconcile: {e}"); }
             // Deliberately bypass FK enforcement only to test the verifier's
             // independent detection of broken provenance/relationship records.
             destination.pragma_update(None,"foreign_keys","OFF").unwrap();

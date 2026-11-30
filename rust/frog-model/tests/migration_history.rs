@@ -74,7 +74,7 @@ fn staged_history_is_ordered_with_provenance_and_tampering_is_refused() {
         "SELECT origin_box,payload FROM frog_model_task_history WHERE task_id='alpha' AND position=1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((box_id.as_str(), payload.as_str()), ("box-1", "{\"title\":\"Private alpha\"}"));
     let provenance: (String, i64) = staged.query_row("SELECT mapping_version,rows FROM frog_migration_history_import", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-    assert_eq!(provenance, ("20261130-1".into(), 5));
+    assert_eq!(provenance, ("20261130-3".into(), 5));
     drop(staged);
     resume(&path, "chosen", &checkpoint).unwrap();
     Connection::open(&checkpoint).unwrap().execute("UPDATE frog_model_task_history SET actor='mallory' WHERE task_id='beta'", []).unwrap();

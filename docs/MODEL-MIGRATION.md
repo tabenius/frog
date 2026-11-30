@@ -63,7 +63,9 @@ mapping/schema generation. The optional create-state field changes the typed
 WIT record, so its package advances to `frog:model@0.2.0`; JSON request defaults
 and the existing `frog.model.v1` identifier remain compatible.
 
-**A comprehensive operational importer and cutover command are not implemented yet.**
+**The importer is complete through an explicit apply into a new database**
+(`frog-model-migrate apply`, below). Cutover itself (pausing legacy writers and
+pointing the server at the applied database) stays a deliberate operator step.
 `legacy.rs` is a limited live adapter, using TEMP views and zero-valued read
 revisions. It supports create/dependency writes, not legacy claim/finish.
 Neither those views nor successful planner builds establish migration parity.
@@ -323,9 +325,57 @@ The model reads history with the `task_history` command (WIT `frog:model@0.4.0`,
   (a legacy writer is still working: pause writers and wait for release before a
   cutover snapshot); released locks stay in the archive (`lock_history_archive_only`).
 
-On the 2026-11-30 snapshot: 13 conflicts imported (7 have an unprojected task),
-1,591 history rows including assignments, no assignment mismatches and no active
-locks (all 269 are history).
+### Identity rules (projection `20261130-3`)
+
+- **One model repository per git identity** (`repo_key`): legacy Frog registered
+  subfolders (including `node_modules` packages) and clones of a repository as
+  separate rows. All rows with one key become one repository; the shortest path is
+  the root and names it; a merged group spans its members' normalized times (a
+  single path keeps its seed unchanged); every path is recorded in
+  `frog_migration_repo_aliases` (`repository_paths_merged`).
+- **Tasks without a repository** go to `legacy:unscoped` ("Unscoped (legacy)"),
+  the id the live model already uses (`task_repository_unscoped`).
+- **`blocked` becomes `idea`**: the model has no manual block, and `idea` cannot be
+  claimed, where `todo` could (`status_blocked_mapped_to_idea`).
+- `informs` / `supersedes` dependency relations have no scheduling meaning in the
+  model and stay in the archive (`dependency_relation_not_supported`).
+
+On the 2026-11-30 snapshot of the live legacy database every row maps: 38
+repositories (167 paths merged), 240 of 240 tasks, 44 dependencies, 20 conflicts,
+2,404 history rows; archive-only: 8,055 global events, 269 released locks, 2
+relations.
+
+## Explicit apply into a new model database
+
+```bash
+frog-model-migrate apply --source /explicit/reviewed-source.db --workspace local \
+  --checkpoint /explicit/staging.db --target /explicit/new/model.db
+```
+
+`apply` (`frog.migration-apply.v1`, data `20261130-5`) re-verifies the checkpoint
+against the reviewed source (`resume`; a changed checkpoint or source is refused and
+nothing is written), builds the target with exactly the schema the model server
+creates on start, copies every operational `frog_model_*` table in one transaction
+(foreign keys checked as a whole), compares per-table typed fingerprints, retitles
+the workspace "Imported from legacy Frog", records `frog_migration_applied`, writes
+the target exclusively (never an existing file or symlink; mode 0600) and verifies
+the persisted file (integrity, foreign keys, schema v2, every table). Sizes are
+bounded by the staging limits, so one transaction suffices; larger sources need the
+batched variant of phase 4.
+
+The report lists `documented` findings (the rules above, archive-only data) and
+`blockers`: every other finding that affects rows, including codes this build does
+not know. `ready_for_cutover` is true only without blockers. An active legacy lock
+(`active_lock_blocks_cutover`) is always a blocker: pause writers first.
+
+Cutover steps (also in the report): pause every legacy writer and confirm no legacy
+lock is active; take a final snapshot; stage, resume and apply on it into a new
+target; stop `frog-model`, set `FROG_MODEL_DB_PATH` to the target explicitly, start
+it and verify reads; keep snapshot, checkpoint, target and report for rollback.
+
+Verified on the 2026-11-30 snapshot: target verified, no blockers; this branch's
+server served it in an isolated network namespace and the CLI read the task list and
+a task's 45 history entries.
 
 ## Durable staging checkpoints and read-only resume
 

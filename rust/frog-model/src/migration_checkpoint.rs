@@ -9,7 +9,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const DATA_FORMAT: &str = "20261130-2";
+pub const DATA_FORMAT: &str = "20261130-4";
 const SCHEMA: &str = "frog.migration-checkpoint.v1";
 
 #[derive(Debug, Serialize, Deserialize)]
