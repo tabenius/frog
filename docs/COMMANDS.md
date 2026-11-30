@@ -167,7 +167,7 @@ Manage event webhooks and event digests
 Add or update an event webhook URL
 
 - `url`
-- `--kind`
+- `--kind` — Use `ephor` for one `/capture` POST per event; other kinds use the generic batch body. See `docs/EPHOR-AUDIT-HOOK.md`.
 - `--disabled` — Create the hook disabled
 
 ### `frog hook list`
