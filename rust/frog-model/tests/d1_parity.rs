@@ -4,6 +4,10 @@
 //!             tables, then indexes, then triggers; plus the rows migrations seed
 //!   scenario  requests executed in order natively, with each normalized result
 //!   batches   d1::map_plan of every plan in contracts/planner-golden.v2.json
+//!   host_checks  a second scenario on a fresh database through the native adapter's
+//!             checks outside the plan: exclusive claims (`execute_exclusive_claim`), the
+//!             completion fence (`execute_verified_finish`) and the schema version; raw
+//!             `sql` steps set up evidence and versions identically on both sides
 //! Timestamps come from the database clock, so fields ending in `_at` are normalized to
 //! "<time>" when set. rust/frog-model/edge (`npm run worker:test`) replays the scenario in
 //! a Worker's D1 through the generated planner and must match step by step.
@@ -107,6 +111,72 @@ fn scenario() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// Steps for the host checks: ("sql", sql) | (mode, actor, command[, fence]).
+fn host_steps() -> Vec<Value> {
+    let req = |mode: &str, actor: &str, command: Value| json!({"mode": mode, "actor": actor, "command": command});
+    let finish = |lease: &str| json!({"mode": "finish", "actor": "alice",
+        "command": {"kind":"transition_task","task_id":"a","expected_revision":3,"status":"done"},
+        "fence": {"lease_id": lease, "build_operation": "build-1", "source_identity": "src-1"}});
+    let sql = |text: &str| json!({"sql": text});
+    vec![
+        req("plain", "alice", json!({"kind":"register_repo","repo_id":"repo","title":"Repo"})),
+        req("plain", "alice", json!({"kind":"create_task","repo_id":"repo","task_id":"a","title":"A","priority":1,"initial_status":"todo"})),
+        req("plain", "alice", json!({"kind":"create_task","repo_id":"repo","task_id":"b","title":"B","priority":1,"initial_status":"todo"})),
+        req("plain", "alice", json!({"kind":"acquire_lock","scope":"repo","lease_id":"lease-1","ttl_seconds":600})),
+        req("claim", "alice", json!({"kind":"claim_task","task_id":"a","expected_revision":0})),
+        // alice holds unparked work: a second claim is refused and changes nothing
+        req("claim", "alice", json!({"kind":"claim_task","task_id":"b","expected_revision":0})),
+        req("plain", "alice", json!({"kind":"describe_task","task_id":"b"})),
+        req("plain", "alice", json!({"kind":"transition_task","task_id":"a","expected_revision":1,"status":"review"})),
+        req("plain", "alice", json!({"kind":"transition_task","task_id":"a","expected_revision":2,"status":"published"})),
+        finish("lease-1"),  // no runner evidence yet
+        sql("INSERT INTO frog_model_build_runs VALUES('alpha','build-1','a','verify',(SELECT revision FROM frog_model_tasks WHERE workspace_id='alpha' AND task_id='a'),'{\"source_identity\":\"src-1\",\"items\":[{\"passed\":1}]}')"),
+        sql("INSERT INTO frog_model_verifications(workspace_id,task_id,revision,passed,target,checked_at) VALUES('alpha','a',(SELECT revision FROM frog_model_tasks WHERE workspace_id='alpha' AND task_id='a'),1,'verify','2000-01-01T00:00:00.000Z')"),
+        finish("lease-1"),  // evidence, but the verification is stale
+        sql("UPDATE frog_model_verifications SET checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id='alpha' AND task_id='a'"),
+        finish("lease-wrong"),  // not the live lease
+        finish("lease-1"),  // completes and releases the lease
+        req("plain", "alice", json!({"kind":"locks","limit":50,"after":null})),
+        req("plain", "alice", json!({"kind":"describe_task","task_id":"a"})),
+        // the live table is CHECK(version=2); recreate it to simulate other schema versions
+        sql("DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(3)"),
+        req("plain", "alice", json!({"kind":"repositories","limit":20})),
+        sql("DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(1)"),
+        req("plain", "alice", json!({"kind":"create_task","repo_id":"repo","task_id":"c","title":"C","priority":2,"initial_status":"idea"})),
+        req("plain", "alice", json!({"kind":"create_task","repo_id":"repo","task_id":"c","title":"C","priority":2,"initial_status":"todo"})),
+        sql("DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(2)"),
+        req("plain", "alice", json!({"kind":"board","repo_id":null,"limit":50,"after":null})),
+    ]
+}
+
+fn host_checks() -> Vec<Value> {
+    let mut db = database();
+    db.execute("INSERT INTO frog_model_workspaces VALUES('alpha','Alpha')", []).unwrap();
+    host_steps().into_iter().enumerate().map(|(i, step)| {
+        if let Some(sql) = step["sql"].as_str() {
+            db.execute_batch(sql).unwrap();
+            return step;
+        }
+        let request: Request = serde_json::from_value(json!({"workspace_id":"alpha","actor":step["actor"],"operation_id":format!("host-{i:02}"),"command":step["command"]})).unwrap();
+        let outcome = match step["mode"].as_str().unwrap() {
+            "claim" => frog_model::sqlite::execute_exclusive_claim(&mut db, request.clone(), "frog_model_"),
+            "finish" => {
+                let f = &step["fence"];
+                frog_model::sqlite::execute_verified_finish(&mut db, request.clone(), "frog_model_", frog_model::sqlite::FinishFence {
+                    lease_id: f["lease_id"].as_str().unwrap(), build_operation: f["build_operation"].as_str().unwrap(), source_identity: f["source_identity"].as_str().unwrap() })
+            }
+            _ => frog_model::sqlite::execute(&mut db, request.clone()),
+        };
+        let native = match outcome {
+            Ok(value) => json!({"result": normalize(value)}),
+            Err(error) => json!({"error": {"kind": frog_model::error_kind(&request, &error).code(), "message": error}}),
+        };
+        let mut out = json!({"mode": step["mode"], "request": request, "native": native});
+        if !step["fence"].is_null() { out["fence"] = step["fence"].clone(); }
+        out
+    }).collect()
+}
+
 fn build() -> Value {
     let mut db = database();
     let schema = schema(&db);
@@ -127,7 +197,7 @@ fn build() -> Value {
         json!({"name": c["name"], "plan": c["plan"], "batch": frog_model::d1::map_plan(&plan).unwrap().to_value()})
     }).collect();
     json!({"contract":"frog.model-d1-parity.v1","workspace":{"sql":"INSERT INTO frog_model_workspaces VALUES('alpha','Alpha')"},
-           "schema":schema,"seed":seed,"scenario":steps,"batches":batches})
+           "schema":schema,"seed":seed,"scenario":steps,"batches":batches,"host_checks":host_checks()})
 }
 
 #[test]
@@ -149,4 +219,12 @@ fn scenario_exercises_conflicts_and_errors_too() {
     assert!(steps.len() >= 25);
     let takeovers = steps.iter().find(|s| s["request"]["command"]["kind"] == "task_takeovers").unwrap();
     assert_eq!(takeovers["native"]["result"]["items"].as_array().unwrap().len(), 1, "the takeover must really happen");
+    let host = value["host_checks"].as_array().unwrap();
+    let messages: Vec<&str> = host.iter().filter_map(|s| s["native"]["error"]["message"].as_str()).collect();
+    for expected in ["explicit pause or handoff of current work is required", "completion requires current runner evidence and exact live lease",
+                     "completion verification expired", "unsupported model schema", "idea requires explicit model schema v2 upgrade"] {
+        assert!(messages.contains(&expected), "host checks never produce: {expected}");
+    }
+    let done = host.iter().filter(|s| s["mode"] == "finish").filter_map(|s| s["native"]["result"]["items"][0]["status"].as_str()).collect::<Vec<_>>();
+    assert_eq!(done, ["applied"], "exactly one finish must succeed");
 }

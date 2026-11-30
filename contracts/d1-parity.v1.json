@@ -2588,6 +2588,560 @@
     }
   ],
   "contract": "frog.model-d1-parity.v1",
+  "host_checks": [
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-00",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "kind": "register_repo",
+          "repo_id": "repo",
+          "title": "Repo"
+        },
+        "operation_id": "host-00",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-01",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "initial_status": "todo",
+          "kind": "create_task",
+          "priority": 1,
+          "repo_id": "repo",
+          "task_id": "a",
+          "title": "A"
+        },
+        "operation_id": "host-01",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-02",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "initial_status": "todo",
+          "kind": "create_task",
+          "priority": 1,
+          "repo_id": "repo",
+          "task_id": "b",
+          "title": "B"
+        },
+        "operation_id": "host-02",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-03",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "kind": "acquire_lock",
+          "lease_id": "lease-1",
+          "scope": "repo",
+          "ttl_seconds": 600
+        },
+        "operation_id": "host-03",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "claim",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-04",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "a"
+        },
+        "operation_id": "host-04",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "claim",
+      "native": {
+        "error": {
+          "kind": "refused",
+          "message": "explicit pause or handoff of current work is required"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 0,
+          "kind": "claim_task",
+          "task_id": "b"
+        },
+        "operation_id": "host-05",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "assignee": null,
+              "blocks": [],
+              "dependencies": [],
+              "id": "b",
+              "lane": "idea",
+              "priority": 1,
+              "repository": "repo",
+              "revision": 0,
+              "status": "todo",
+              "status_observed_at": "<time>",
+              "title": "B",
+              "unmet_dependencies": [],
+              "updated_at": "<time>"
+            }
+          ],
+          "kind": "task",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "kind": "describe_task",
+          "task_id": "b"
+        },
+        "operation_id": "host-06",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-07",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 1,
+          "kind": "transition_task",
+          "status": "review",
+          "task_id": "a"
+        },
+        "operation_id": "host-07",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-08",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 2,
+          "kind": "transition_task",
+          "status": "published",
+          "task_id": "a"
+        },
+        "operation_id": "host-08",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "fence": {
+        "build_operation": "build-1",
+        "lease_id": "lease-1",
+        "source_identity": "src-1"
+      },
+      "mode": "finish",
+      "native": {
+        "error": {
+          "kind": "refused",
+          "message": "completion requires current runner evidence and exact live lease"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 3,
+          "kind": "transition_task",
+          "status": "done",
+          "task_id": "a"
+        },
+        "operation_id": "host-09",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "sql": "INSERT INTO frog_model_build_runs VALUES('alpha','build-1','a','verify',(SELECT revision FROM frog_model_tasks WHERE workspace_id='alpha' AND task_id='a'),'{\"source_identity\":\"src-1\",\"items\":[{\"passed\":1}]}')"
+    },
+    {
+      "sql": "INSERT INTO frog_model_verifications(workspace_id,task_id,revision,passed,target,checked_at) VALUES('alpha','a',(SELECT revision FROM frog_model_tasks WHERE workspace_id='alpha' AND task_id='a'),1,'verify','2000-01-01T00:00:00.000Z')"
+    },
+    {
+      "fence": {
+        "build_operation": "build-1",
+        "lease_id": "lease-1",
+        "source_identity": "src-1"
+      },
+      "mode": "finish",
+      "native": {
+        "error": {
+          "kind": "refused",
+          "message": "completion verification expired"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 3,
+          "kind": "transition_task",
+          "status": "done",
+          "task_id": "a"
+        },
+        "operation_id": "host-12",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "sql": "UPDATE frog_model_verifications SET checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id='alpha' AND task_id='a'"
+    },
+    {
+      "fence": {
+        "build_operation": "build-1",
+        "lease_id": "lease-wrong",
+        "source_identity": "src-1"
+      },
+      "mode": "finish",
+      "native": {
+        "error": {
+          "kind": "refused",
+          "message": "completion requires current runner evidence and exact live lease"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 3,
+          "kind": "transition_task",
+          "status": "done",
+          "task_id": "a"
+        },
+        "operation_id": "host-14",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "fence": {
+        "build_operation": "build-1",
+        "lease_id": "lease-1",
+        "source_identity": "src-1"
+      },
+      "mode": "finish",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-15",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "expected_revision": 3,
+          "kind": "transition_task",
+          "status": "done",
+          "task_id": "a"
+        },
+        "operation_id": "host-15",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [],
+          "kind": "locks",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "after": null,
+          "kind": "locks",
+          "limit": 50
+        },
+        "operation_id": "host-16",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "assignee": "alice",
+              "blocks": [],
+              "dependencies": [],
+              "id": "a",
+              "lane": "done",
+              "priority": 1,
+              "repository": "repo",
+              "revision": 4,
+              "status": "done",
+              "status_observed_at": "<time>",
+              "title": "A",
+              "unmet_dependencies": [],
+              "updated_at": "<time>"
+            }
+          ],
+          "kind": "task",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "kind": "describe_task",
+          "task_id": "a"
+        },
+        "operation_id": "host-17",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "sql": "DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(3)"
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "error": {
+          "kind": "storage",
+          "message": "unsupported model schema"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "kind": "repositories",
+          "limit": 20
+        },
+        "operation_id": "host-19",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "sql": "DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(1)"
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "error": {
+          "kind": "refused",
+          "message": "idea requires explicit model schema v2 upgrade"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "initial_status": "idea",
+          "kind": "create_task",
+          "priority": 2,
+          "repo_id": "repo",
+          "task_id": "c",
+          "title": "C"
+        },
+        "operation_id": "host-21",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "operation_id": "host-22",
+              "status": "applied"
+            }
+          ],
+          "kind": "mutation",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "initial_status": "todo",
+          "kind": "create_task",
+          "priority": 2,
+          "repo_id": "repo",
+          "task_id": "c",
+          "title": "C"
+        },
+        "operation_id": "host-22",
+        "workspace_id": "alpha"
+      }
+    },
+    {
+      "sql": "DROP TABLE frog_model_schema; CREATE TABLE frog_model_schema(version INTEGER NOT NULL); INSERT INTO frog_model_schema VALUES(2)"
+    },
+    {
+      "mode": "plain",
+      "native": {
+        "result": {
+          "items": [
+            {
+              "assignee": "alice",
+              "blocks": [],
+              "dependencies": [],
+              "id": "a",
+              "lane": "done",
+              "priority": 1,
+              "repository": "repo",
+              "revision": 4,
+              "status": "done",
+              "status_observed_at": "<time>",
+              "title": "A",
+              "unmet_dependencies": [],
+              "updated_at": "<time>"
+            },
+            {
+              "assignee": null,
+              "blocks": [],
+              "dependencies": [],
+              "id": "b",
+              "lane": "idea",
+              "priority": 1,
+              "repository": "repo",
+              "revision": 0,
+              "status": "todo",
+              "status_observed_at": "<time>",
+              "title": "B",
+              "unmet_dependencies": [],
+              "updated_at": "<time>"
+            },
+            {
+              "assignee": null,
+              "blocks": [],
+              "dependencies": [],
+              "id": "c",
+              "lane": "idea",
+              "priority": 2,
+              "repository": "repo",
+              "revision": 0,
+              "status": "todo",
+              "status_observed_at": "<time>",
+              "title": "C",
+              "unmet_dependencies": [],
+              "updated_at": "<time>"
+            }
+          ],
+          "kind": "board",
+          "schema": "frog.model-result.v1"
+        }
+      },
+      "request": {
+        "actor": "alice",
+        "command": {
+          "after": null,
+          "kind": "board",
+          "limit": 50,
+          "repo_id": null
+        },
+        "operation_id": "host-24",
+        "workspace_id": "alpha"
+      }
+    }
+  ],
   "scenario": [
     {
       "native": {

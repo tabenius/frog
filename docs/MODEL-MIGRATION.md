@@ -496,6 +496,10 @@ reproduces `d1::map_plan` exactly and `execute` runs each plan as one
 `db.batch()`. `contracts/d1-parity.v1.json` (`tests/d1_parity.rs`) carries the
 schema, a 30-step scenario with native results and every golden batch; a fresh
 local D1 in workerd reproduces all of it (foreign keys enforced, integers bound
-faithfully). The native adapter's checks outside the plan (schema version,
-exclusive claim, completion fence), trusted execution context and a full importer
-remain follow-up implementation work.
+faithfully). `edge/host.js` adds the native adapter's checks outside the plan
+(foreign keys, schema version, exclusive claim, completion fence with lease
+release) as guard statements in the same `db.batch()`, so they are atomic with
+the plan; `host_checks` in the parity contract (from `execute_exclusive_claim`,
+`execute_verified_finish`, `execute`) is reproduced in D1 step by step, and two
+concurrent claims by one actor let exactly one through. Trusted execution context
+and a full importer remain follow-up implementation work.
