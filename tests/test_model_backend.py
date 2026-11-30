@@ -192,18 +192,86 @@ class ModelBackendTests(unittest.TestCase):
             backend.takeover(SimpleNamespace(slug='one',agent=None,lease_id='wrong',reason='Recovery'))
         backend.client.take_over_task.assert_not_called()
 
+    def test_claim_after_released_review_preserves_pending_task(self):
+        for status in ('review', 'published'):
+            backend = self.backend()
+            row = {'id':'one','revision':0,'repository':'frog','status':'todo','priority':1,'assignee':None}
+            pending = dict(row, id='parked', repository='mouseion', status=status, assignee='local-client')
+            backend.client.task.return_value = row
+            backend.rows = Mock(return_value=[row, pending])
+            backend.client.locks.return_value = []
+            args = SimpleNamespace(slug='one',agent='local-client',file=[],force=False,
+                                   allow_parallel=False,lock_kind='exclusive')
+            self.assertTrue(backend.claim(args)['ok'])
+            backend.client.transition_task.assert_not_called()
+            self.assertEqual(pending['status'], status)
+
+    def test_finish_uses_atomic_endpoint_and_never_client_side_transition_or_release(self):
+        backend = self.backend()
+        backend.client.task.return_value = {'id':'one','revision':3,'repository':'frog','status':'published','assignee':'local-client'}
+        backend.client.locks.return_value = [{'scope':'frog','owner':'local-client','lease_id':'exact'}]
+        backend.verify = Mock(return_value={'ok':True,'build_operation':'build'})
+        backend.task_info = Mock(return_value={'ok':True})
+        args = SimpleNamespace(slug='one', agent='local-client', no_verify=False, lease_id='exact')
+        self.assertTrue(backend.finish(args)['ok'])
+        self.assertEqual(backend.client.finish_task.call_args.kwargs,
+                         dict(task_id='one',expected_revision=3,lease_id='exact',build_operation='build'))
+        backend.client.transition_task.assert_not_called()
+        backend.client.release_lock.assert_not_called()
+        backend.verify.return_value = {'ok':True}
+        with self.assertRaises(model_client.ModelError):
+            backend.finish(args)
+
+    def test_explicit_pause_and_resume_use_observed_revision_and_new_lease(self):
+        backend = self.backend()
+        backend.client.task.return_value = {'id':'one','revision':3}
+        backend.client.work_handoff.return_value = {'items':[{'status':'applied'}]}
+        for action in ('pause', 'resume', 'handoff'):
+            args = SimpleNamespace(command='task', task_command=action, slug='one',agent='local-client',lease_id='old',reason='Review pause',receiver='reviewer')
+            self.assertTrue(backend.dispatch(args)['ok'])
+            call = backend.client.work_handoff.call_args.kwargs
+            self.assertEqual(call['expected_revision'], 3)
+            self.assertEqual(call['action'], action)
+            if action == 'resume':
+                self.assertNotEqual(call['lease_id'], 'old')
+            else:
+                self.assertEqual(call['lease_id'], 'old')
+
+    def test_native_parking_delegates_claim_exclusivity_to_atomic_server_guard(self):
+        backend = self.backend()
+        backend.client.native_work_parking.return_value = True
+        row = {'id':'one','revision':0,'repository':'frog','status':'todo','priority':1,'assignee':None}
+        backend.client.task.return_value = row
+        backend.rows = Mock(return_value=[row, dict(row, id='parked',status='in_progress',assignee='local-client')])
+        args = SimpleNamespace(slug='one',agent='local-client',file=[],force=False,allow_parallel=False,lock_kind='exclusive')
+        self.assertTrue(backend.claim(args)['ok'])
+        backend.client.claim_task.assert_called_once()
+
+    def test_claim_still_refuses_in_progress_or_leased_review(self):
+        for status in ('in_progress', 'review', 'published'):
+            backend = self.backend()
+            row = {'id':'one','revision':0,'repository':'frog','status':'todo','priority':1,'assignee':None}
+            backend.client.task.return_value = row
+            backend.rows = Mock(return_value=[row, dict(row, id='other', repository='mouseion', status=status, assignee='local-client')])
+            backend.client.locks.return_value = [{'scope':'mouseion','owner':'local-client'}]
+            args = SimpleNamespace(slug='one',agent='local-client',file=[],force=False,
+                                   allow_parallel=False,lock_kind='exclusive')
+            with self.assertRaises(model_client.ModelError):
+                backend.claim(args)
+            backend.client.acquire_lock.assert_not_called()
+
     def test_finish_verifies_published_revision_and_releases_only_exact_lease(self):
         backend = self.backend()
         backend.client.task.return_value = {'id':'one','revision':9,'repository':'frog',
             'status':'published','priority':1,'assignee':'local-client'}
         backend.client.locks.return_value = [{'scope':'frog','lease_id':'lease','owner':'local-client'}]
-        backend.client.verify.return_value = {'items':[{'passed':True,'receipt':{'items':[{'status':'applied'}]}}]}
+        backend.client.verify.return_value = {'build_operation':'build','items':[{'passed':True,'receipt':{'items':[{'status':'applied'}]}}]}
         args = SimpleNamespace(slug='one',agent=None,no_verify=False,lease_id='lease')
         self.assertTrue(backend.finish(args)['ok'])
         self.assertEqual(backend.client.verify.call_args.args[2],'verify')
-        self.assertEqual(backend.client.transition_task.call_args.kwargs,
-                         {'task_id':'one','expected_revision':9,'status':'done'})
-        self.assertEqual(backend.client.release_lock.call_args.kwargs['lease_id'],'lease')
+        self.assertEqual(backend.client.finish_task.call_args.kwargs,
+                         {'task_id':'one','expected_revision':9,'lease_id':'lease','build_operation':'build'})
+        backend.client.release_lock.assert_not_called()
 
     def test_finish_cannot_skip_gates_or_complete_a_failed_build(self):
         backend = self.backend()

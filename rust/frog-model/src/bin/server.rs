@@ -4,6 +4,7 @@ use hyper::{body::Incoming, service::service_fn, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     convert::Infallible,
     sync::{Arc, Mutex},
@@ -11,8 +12,13 @@ use std::{
 };
 
 type State = Arc<(Mutex<Connection>, String, String, Option<String>, bool)>;
+#[path = "server/work_handoff.rs"]
+mod work_handoff;
 
 fn operation_request(workspace: &str, value: Value, allow_takeover: bool) -> Result<frog_model::Request, String> {
+    if value["command"]["kind"] == "transition_task" && value["command"]["status"] == "done" {
+        return Err("completion requires the fenced finish endpoint".into());
+    }
     if value["command"]["kind"] == "record_verification" {
         return Err("verification receipts may only be written by the server runner".into());
     }
@@ -26,14 +32,51 @@ fn operation_request(workspace: &str, value: Value, allow_takeover: bool) -> Res
         .map_err(|e| e.to_string())
 }
 
-fn verify_build(state: &State, workspace: &str, body: &Value) -> Result<Value, String> {
+fn build_config() -> Result<Value, String> {
     let config_path = std::env::var("FROG_MODEL_BUILD_CONFIG")
         .map_err(|_| "server has no configured build targets")?;
     let config: Value = serde_json::from_str(
         &std::fs::read_to_string(config_path).map_err(|_| "build config unavailable")?,
     )
     .map_err(|_| "invalid build config")?;
-    verify_build_configured(state, workspace, body, &config)
+    Ok(config)
+}
+
+fn verify_build(state: &State, workspace: &str, body: &Value) -> Result<Value, String> {
+    verify_build_configured(state, workspace, body, &build_config()?)
+}
+
+fn source_identity(specification: &Value) -> Result<String, String> {
+    let cwd = specification["cwd"].as_str().ok_or("server build cwd required")?;
+    let git = |args: &[&str]| -> Result<Vec<u8>, String> {
+        let output = std::process::Command::new("git").args(args).current_dir(cwd).output().map_err(|_| "cannot observe verification source")?;
+        if !output.status.success() { return Err("verification requires a Git worktree".into()); }
+        Ok(output.stdout)
+    };
+    if !git(&["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
+        return Err("completion verification requires a clean source worktree".into());
+    }
+    let mut hash = Sha256::new();
+    hash.update(git(&["rev-parse", "HEAD"])?);
+    hash.update(serde_json::to_vec(specification).map_err(|_| "invalid target specification")?);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn finish_configured(state: &State, workspace: &str, body: &Value, config: &Value) -> Result<Value, String> {
+    if state.3.is_some() { return Err("fenced finish is unavailable in legacy mode".into()); }
+    if !body.as_object().is_some_and(|value| value.len() == 5) { return Err("expected task_id, expected_revision, operation_id, lease_id and build_operation".into()); }
+    let task = body["task_id"].as_str().ok_or("task_id required")?;
+    let lease = body["lease_id"].as_str().ok_or("lease_id required")?;
+    let operation = body["operation_id"].as_str().ok_or("operation_id required")?;
+    let build = body["build_operation"].as_str().ok_or("build_operation required")?;
+    let revision: u32 = body["expected_revision"].as_u64().ok_or("expected_revision required")?.try_into().map_err(|_| "invalid revision")?;
+    let mut conn = state.0.lock().map_err(|_| "storage lock failed")?;
+    let repo: String = conn.query_row(&format!("SELECT repo_id FROM {}tasks WHERE workspace_id=?1 AND task_id=?2", state.1), [workspace, task], |row| row.get(0)).map_err(|_| "task not found")?;
+    let identity = source_identity(&config[workspace][&repo]["verify"])?;
+    frog_model::sqlite::execute_verified_finish(&mut conn, frog_model::Request {
+        workspace_id: workspace.into(), actor: "local-client".into(), operation_id: operation.into(),
+        command: frog_model::Command::TransitionTask { task_id: task.into(), expected_revision: revision, status: "done".into() },
+    }, &state.1, frog_model::sqlite::FinishFence { lease_id: lease, build_operation: build, source_identity: &identity })
 }
 
 fn verify_build_configured(
@@ -118,6 +161,7 @@ fn verify_build_configured(
         .as_str()
         .ok_or("missing repository")?;
     let specification = &config[workspace][repo][target];
+    let identity = if target == "verify" { Some(source_identity(specification)?) } else { None };
     let argv = specification["argv"]
         .as_array()
         .ok_or("target is not configured on the server")?;
@@ -150,7 +194,7 @@ fn verify_build_configured(
         .spawn()
         .map_err(|_| "build launch failed")?;
     let start = std::time::Instant::now();
-    let passed = loop {
+    let mut passed = loop {
         if let Some(status) = child.try_wait().map_err(|_| "build wait failed")? {
             break status.success();
         }
@@ -161,6 +205,9 @@ fn verify_build_configured(
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    if let Some(identity) = &identity {
+        passed &= source_identity(specification).as_ref() == Ok(identity);
+    }
     let mut conn = state.0.lock().map_err(|_| "storage lock failed")?;
     let receipt = frog_model::sqlite::execute_with_prefix(
         &mut conn,
@@ -177,7 +224,7 @@ fn verify_build_configured(
         },
         &state.1,
     )?;
-    let result = json!({"schema":"frog.model-result.v1","kind":"build_verification","items":[{"task_id":task,"revision":revision,"target":target,"passed":passed,"receipt":receipt}]});
+    let result = json!({"schema":"frog.model-result.v1","kind":"build_verification","source_identity":identity,"build_operation":operation,"items":[{"task_id":task,"revision":revision,"target":target,"passed":passed,"receipt":receipt}]});
     conn.execute(
         &format!(
             "UPDATE {}build_runs SET result=?3 WHERE workspace_id=?1 AND operation_id=?2",
@@ -227,6 +274,9 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
             .into_owned()
             .collect();
     let method = req.method().clone();
+    if method == hyper::Method::GET && resource == "work-policy" {
+        return Ok(response(StatusCode::OK, json!({"schema":"frog.model-result.v1","kind":"work_policy","items":[{"explicit_parking":state.3.is_none()}]})));
+    }
     let body = match Limited::new(req.into_body(), 16384).collect().await {
         Ok(body) => body.to_bytes(),
         Err(_) => {
@@ -236,7 +286,7 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
             ))
         }
     };
-    if method == hyper::Method::POST && resource == "verify" {
+    if method == hyper::Method::POST && (resource == "verify" || resource == "finish" || resource == "work-handoff") {
         let value = match serde_json::from_slice::<Value>(&body) {
             Ok(value) => value,
             Err(_) => {
@@ -246,8 +296,11 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
                 ))
             }
         };
-        let result =
-            tokio::task::spawn_blocking(move || verify_build(&state, &workspace, &value)).await;
+        let result = tokio::task::spawn_blocking(move || {
+            if resource == "work-handoff" { work_handoff::change(&state, &workspace, &value) }
+            else if resource == "finish" { finish_configured(&state, &workspace, &value, &build_config()?) }
+            else { verify_build(&state, &workspace, &value) }
+        }).await;
         return Ok(match result {
             Ok(Ok(value)) => response(StatusCode::OK, value),
             Ok(Err(error)) => response(StatusCode::BAD_REQUEST, json!({"error":error})),
@@ -303,6 +356,7 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
         }
         match &state.3 {
             Some(workspace) => frog_model::legacy::execute(&mut conn, input, workspace, &state.1),
+            None if matches!(&input.command, frog_model::Command::ClaimTask { .. }) => frog_model::sqlite::execute_exclusive_claim(&mut conn, input, &state.1),
             None => frog_model::sqlite::execute_with_prefix(&mut conn, input, &state.1),
         }
     }).await;
@@ -461,6 +515,105 @@ mod tests {
         assert_eq!(request.actor, "local-client");
         assert!(operation_request("alpha", json!({"operation_id":"forge",
             "command":{"kind":"record_verification"}}), true).is_err());
+    }
+
+    #[test]
+    fn concurrent_native_claims_cannot_both_start_work() {
+        let state = fixture();
+        frog_model::sqlite::execute(&mut state.0.lock().unwrap(), frog_model::Request { workspace_id:"alpha".into(),actor:"owner".into(),operation_id:"create-two".into(),command:frog_model::Command::CreateTask{repo_id:"frog".into(),task_id:"two".into(),title:"Two".into(),priority:1,initial_status:None} }).unwrap();
+        let workers: Vec<_> = ["one", "two"].into_iter().map(|task| {
+            let state = state.clone();
+            std::thread::spawn(move || frog_model::sqlite::execute_exclusive_claim(&mut state.0.lock().unwrap(), frog_model::Request { workspace_id:"alpha".into(),actor:"local-client".into(),operation_id:format!("claim-{task}"),command:frog_model::Command::ClaimTask{task_id:task.into(),expected_revision:0} }, "frog_model_"))
+        }).collect();
+        let results: Vec<_> = workers.into_iter().map(|worker| worker.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(state.0.lock().unwrap().query_row("SELECT count(*) FROM frog_model_tasks WHERE status='in_progress'", [], |row|row.get::<_,i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn explicit_handoff_distinguishes_expiry_and_claims_are_exclusive() {
+        let state = fixture();
+        {
+            let mut conn = state.0.lock().unwrap();
+            conn.execute("UPDATE frog_model_tasks SET status='review',assignee='local-client' WHERE task_id='one'", []).unwrap();
+            for task in ["two", "three"] {
+                frog_model::sqlite::execute(&mut conn, frog_model::Request { workspace_id:"alpha".into(),actor:"owner".into(),operation_id:format!("create-{task}"),command:frog_model::Command::CreateTask{repo_id:"frog".into(),task_id:task.into(),title:task.into(),priority:1,initial_status:None} }).unwrap();
+            }
+        }
+        let claim = |task: &str| frog_model::Request { workspace_id:"alpha".into(),actor:"local-client".into(),operation_id:format!("claim-{task}"),command:frog_model::Command::ClaimTask{task_id:task.into(),expected_revision:0} };
+        assert!(frog_model::sqlite::execute_exclusive_claim(&mut state.0.lock().unwrap(), claim("two"), "frog_model_").is_err());
+        let pause = json!({"task_id":"one","expected_revision":0,"operation_id":"park","action":"handoff","lease_id":"exact","reason":"Await review","receiver":"reviewer"});
+        assert!(work_handoff::change(&state, "alpha", &pause).is_err());
+        state.0.lock().unwrap().execute("INSERT INTO frog_model_locks(workspace_id,scope,owner,lease_id,expires_at) VALUES('alpha','frog','local-client','exact',unixepoch()+60)", []).unwrap();
+        let first = work_handoff::change(&state, "alpha", &pause).unwrap();
+        assert_eq!(first, work_handoff::change(&state, "alpha", &pause).unwrap());
+        let mut altered = pause.clone(); altered["reason"] = json!("other");
+        assert!(work_handoff::change(&state, "alpha", &altered).is_err());
+        // Real CLI order: acquire destination lease, then claim. This must not
+        // make the released pause's old task look active in the same repo.
+        state.0.lock().unwrap().execute("INSERT INTO frog_model_locks(workspace_id,scope,owner,lease_id,expires_at) VALUES('alpha','frog','local-client','second-task',unixepoch()+60)", []).unwrap();
+        let result = frog_model::sqlite::execute_exclusive_claim(&mut state.0.lock().unwrap(), claim("two"), "frog_model_").unwrap();
+        assert_eq!(result["items"][0]["status"], "applied");
+        assert!(frog_model::sqlite::execute_exclusive_claim(&mut state.0.lock().unwrap(), claim("three"), "frog_model_").is_err());
+        let resume = json!({"task_id":"one","expected_revision":1,"operation_id":"resume","action":"resume","lease_id":"new-lease","reason":"Review ready"});
+        assert!(work_handoff::change(&state, "alpha", &resume).is_err());
+        state.0.lock().unwrap().execute("UPDATE frog_model_tasks SET status='done' WHERE task_id='two'", []).unwrap();
+        state.0.lock().unwrap().execute("DELETE FROM frog_model_locks WHERE lease_id='second-task'", []).unwrap();
+        work_handoff::change(&state, "alpha", &resume).unwrap();
+        let conn = state.0.lock().unwrap();
+        let row: (String, String, u32) = conn.query_row("SELECT status,assignee,revision FROM frog_model_tasks WHERE task_id='one'", [], |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();
+        assert_eq!(row, ("review".into(),"local-client".into(),2));
+        assert_eq!(conn.query_row("SELECT lease_id FROM frog_model_locks WHERE scope='frog'", [], |row|row.get::<_,String>(0)).unwrap(), "new-lease");
+    }
+
+    #[test]
+    fn completion_is_fenced_by_lease_revision_source_and_target_specification() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(dir.path()).output().unwrap().status.success());
+        git(&["init"]);
+        git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
+        let config = json!({"alpha":{"frog":{"verify":{"argv":["/bin/true"],"cwd":dir.path().to_str().unwrap()}}}});
+        let state = fixture();
+        {
+            let conn = state.0.lock().unwrap();
+            conn.execute("UPDATE frog_model_tasks SET status='published',assignee='local-client' WHERE task_id='one'", []).unwrap();
+            conn.execute("INSERT INTO frog_model_locks(workspace_id,scope,owner,lease_id,expires_at) VALUES('alpha','frog','local-client','exact',unixepoch()+60)", []).unwrap();
+        }
+        let verified = verify_build_configured(&state, "alpha", &json!({"task_id":"one","target":"verify","operation_id":"build"}), &config).unwrap();
+        assert_eq!(verified["items"][0]["passed"], true);
+        let body = json!({"task_id":"one","expected_revision":0,"operation_id":"finish","lease_id":"exact","build_operation":"build"});
+        let mut wrong = body.clone(); wrong["lease_id"] = json!("other");
+        assert!(finish_configured(&state, "alpha", &wrong, &config).is_err());
+        wrong = body.clone(); wrong["expected_revision"] = json!(1);
+        assert!(finish_configured(&state, "alpha", &wrong, &config).is_err());
+        let mut changed = config.clone(); changed["alpha"]["frog"]["verify"]["timeout_seconds"] = json!(2);
+        assert!(finish_configured(&state, "alpha", &body, &changed).is_err());
+        std::fs::write(dir.path().join("dirty"), "changed").unwrap();
+        assert!(finish_configured(&state, "alpha", &body, &config).is_err());
+        std::fs::remove_file(dir.path().join("dirty")).unwrap();
+        state.0.lock().unwrap().execute("UPDATE frog_model_locks SET expires_at=0", []).unwrap();
+        assert!(finish_configured(&state, "alpha", &body, &config).is_err());
+        state.0.lock().unwrap().execute("UPDATE frog_model_locks SET expires_at=unixepoch()+60", []).unwrap();
+        state.0.lock().unwrap().execute("UPDATE frog_model_verifications SET checked_at='2000-01-01T00:00:00.000Z'", []).unwrap();
+        assert!(finish_configured(&state, "alpha", &body, &config).is_err());
+        state.0.lock().unwrap().execute("UPDATE frog_model_verifications SET checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", []).unwrap();
+        let result = finish_configured(&state, "alpha", &body, &config).unwrap();
+        assert_eq!(result["items"][0]["status"], "applied");
+        let conn = state.0.lock().unwrap();
+        let locks: i64 = conn.query_row("SELECT count(*) FROM frog_model_locks", [], |row| row.get(0)).unwrap();
+        assert_eq!(locks, 0);
+        assert!(operation_request("alpha", json!({"operation_id":"bypass","command":{"kind":"transition_task","task_id":"one","expected_revision":0,"status":"done"}}), true).is_err());
+    }
+
+    #[test]
+    fn completion_verification_refuses_source_mutation_during_build() {
+        let dir = tempfile::tempdir().unwrap();
+        for args in [vec!["init"], vec!["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]] {
+            assert!(std::process::Command::new("git").args(args).current_dir(dir.path()).output().unwrap().status.success());
+        }
+        let config = json!({"alpha":{"frog":{"verify":{"argv":["/bin/sh","-c","echo changed > source"],"cwd":dir.path().to_str().unwrap()}}}});
+        let result = verify_build_configured(&fixture(), "alpha", &json!({"task_id":"one","target":"verify","operation_id":"mutate"}), &config).unwrap();
+        assert_eq!(result["items"][0]["passed"], false);
     }
 
     #[test]

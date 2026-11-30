@@ -207,9 +207,10 @@ class Backend:
         return dict(ok=True,source=source,outbox=[dict(r,slug=r['id'],workflow_status=r['status'],priority=f"p{r['priority']}") for r in rows])
 
     def verify(self, slug, target):
-        result = self.client.verify(self.workspace,slug,target,uuid.uuid4().hex)['items'][0]
+        response = self.client.verify(self.workspace,slug,target,uuid.uuid4().hex)
+        result = response['items'][0]
         accepted = result['receipt']['items'][0]['status'] == 'applied'
-        return dict(ok=result['passed'] and accepted,verification=result)
+        return dict(ok=result['passed'] and accepted,verification=result,build_operation=response.get('build_operation'))
 
     @staticmethod
     def operator(agent):
@@ -228,8 +229,16 @@ class Backend:
         row = self.client.task(self.workspace, args.slug)
         if not row:
             return dict(ok=False, error='task not found')
-        if any(r['id'] != args.slug and r.get('assignee') == 'local-client'
-               and r['status'] in ('in_progress','review','published') for r in self.rows()):
+        other_work = [r for r in self.rows() if r['id'] != args.slug
+                      and r.get('assignee') == 'local-client']
+        pending_review = [r for r in other_work if r['status'] in ('review', 'published')]
+        # Review + exact lease release is an explicit, audited pause. Keep its
+        # assignment/evidence intact without blocking unrelated new work forever.
+        leased = {lock['scope'] for lock in self.client.locks(self.workspace)
+                  if lock['owner'] == 'local-client'} if pending_review else set()
+        if self.client.native_work_parking(self.workspace) is not True and (
+                any(r['status'] == 'in_progress' for r in other_work) or any(
+                r['repository'] in leased for r in pending_review)):
             raise ModelError('conflict', 'finish or explicitly hand off the current model task first')
         lease = uuid.uuid4().hex
         self.client.acquire_lock(self.workspace, uuid.uuid4().hex,
@@ -271,10 +280,11 @@ class Backend:
         result = self.verify(args.slug, 'verify')
         if not result['ok']:
             return result
-        self.client.transition_task(self.workspace, uuid.uuid4().hex, task_id=args.slug,
-            expected_revision=row['revision'], status='done')
-        self.client.release_lock(self.workspace, uuid.uuid4().hex,
-            scope=row['repository'], lease_id=args.lease_id)
+        if not result.get('build_operation'):
+            raise ModelError('unsupported_operation', 'server lacks fenced completion evidence; upgrade required')
+        self.client.finish_task(self.workspace, uuid.uuid4().hex, task_id=args.slug,
+            expected_revision=row['revision'], lease_id=args.lease_id,
+            build_operation=result['build_operation'])
         return self.task_info(slug=args.slug)
 
     def status(self, args):
@@ -355,6 +365,16 @@ class Backend:
                 return self.verify(args.slug,args.target)
             if args.task_command == 'claim':
                 return self.claim(args)
+            if args.task_command in ('pause', 'resume', 'handoff'):
+                self.operator(args.agent)
+                row = self.client.task(self.workspace, args.slug)
+                if not row:
+                    return dict(ok=False, error='task not found')
+                lease = uuid.uuid4().hex if args.task_command == 'resume' else args.lease_id
+                result = self.client.work_handoff(self.workspace, uuid.uuid4().hex,
+                    task_id=args.slug, expected_revision=row['revision'], action=args.task_command,
+                    lease_id=lease, reason=args.reason, receiver=getattr(args, 'receiver', None))
+                return dict(ok=True, handoff=result['items'][0])
             if args.task_command == 'takeover':
                 return self.takeover(args)
             if args.task_command == 'takeovers':
