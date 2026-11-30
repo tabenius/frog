@@ -1041,10 +1041,21 @@ def push(config: dict, *, state: dict | None = None, client=None, cache=None,
     if state is None:
         state = _bounded_projection((local_state_fn or default_local_state)(config))
     if entry:
-        # Keep the instance revision monotone even if cards were removed.
-        last_revision = int(entry.get("last_local_revision") or 0)
-        if state["revision"] < last_revision:
-            state = validate_state(dict(state, revision=last_revision))
+        # Keep the instance revision monotone even if cards were removed. A new
+        # card starts at revision 0, so a changed observation at the same card
+        # revision still needs a fresh envelope revision to advance Dash.
+        floor = max(int(entry.get("last_local_revision") or 0),
+                    int(entry.get("revision") or 0))
+        if canonical_digest(_wire_state(state)) != entry.get("digest"):
+            # Dash may already carry this exact content at a higher envelope
+            # revision. Adopt that revision instead of inventing another push.
+            aligned = dict(_wire_state(state), revision=floor)
+            if canonical_digest(aligned) == entry.get("digest"):
+                state = validate_state(dict(state, revision=floor))
+            elif state["revision"] <= floor:
+                state = validate_state(dict(state, revision=floor + 1))
+        elif state["revision"] < floor:
+            state = validate_state(dict(state, revision=floor))
         state = _align_observation(state, entry)
     state = _wire_state(state)
     digest = canonical_digest(state)
@@ -1103,9 +1114,20 @@ def sync_once(config: dict, *, client=None, cache=None, local_state_fn=None) -> 
                         synced=True)
         raise
     remote_revision = int(observed.get("revision") or 0) if observed.get("found") else 0
-    if observed.get("found") and observed.get("digest") == digest:
-        return dict(observed, pushed=False, unchanged=True, synced=True)
-    if remote_revision >= state["revision"]:
+    if observed.get("found"):
+        if observed.get("digest") == digest:
+            return dict(observed, pushed=False, unchanged=True, synced=True)
+        # Our envelope revision is derived from the cached base; Dash may lead
+        # by one revision for the same content. Compare content at the remote
+        # revision before treating that as a genuine divergence.
+        aligned = dict(_wire_state(state), revision=remote_revision)
+        if canonical_digest(aligned) == observed.get("digest"):
+            return dict(observed, pushed=False, unchanged=True, synced=True)
+    remote_observed = _parse_time(observed.get("observed_at"))
+    local_observed = _parse_time(state.get("observed_at"))
+    local_is_newer = (local_observed is not None
+                      and (remote_observed is None or local_observed > remote_observed))
+    if observed.get("found") and remote_revision >= state["revision"] and not local_is_newer:
         return {
             "ok": False, "mode": config["mode"], "source": "dash", "code": "stale_base",
             "error": "Dash snapshot is newer; refusing to overwrite it",

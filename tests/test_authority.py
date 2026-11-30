@@ -447,6 +447,50 @@ class AuthorityContract(unittest.TestCase):
         self.assertEqual(pushes[-1]["base_revision"], 5)
         self.assertEqual(self.fixture.stored_revision, 7)
 
+    def test_revision_only_difference_is_unchanged(self):
+        config = self.config()
+        client = self.client()
+        self.fixture.remote = state(revision=5, title="same")
+        self.fixture.stored_revision = 5
+        local = state(revision=4, title="same")
+        for card in local["cards"]:
+            card["revision"] = 5
+        result = authority.sync_once(config, client=client, local_state_fn=lambda _: local)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["unchanged"])
+        self.assertFalse(result["pushed"])
+        self.assertEqual(len([r for r in self.fixture.requests if r["method"] == "POST"]), 0)
+
+    def test_equal_revision_with_newer_local_observation_pushes(self):
+        config = self.config()
+        client = self.client()
+        self.fixture.remote = state(revision=5, title="remote-wins")
+        self.fixture.stored_revision = 5
+        # A new card starts at revision 0: the observation may change while the
+        # highest card revision stays put. The newer timestamp must still push.
+        local = state(revision=5, title="local-wins",
+                      observed="2026-11-29T21:05:00Z")
+        result = authority.sync_once(config, client=client, local_state_fn=lambda _: local)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["pushed"])
+        pushes = [r["body"] for r in self.fixture.requests
+                  if r["method"] == "POST" and r["body"]]
+        self.assertEqual(pushes[-1]["base_revision"], 5)
+        self.assertEqual(pushes[-1]["revision"], 6)
+        self.assertEqual(self.fixture.stored_revision, 6)
+
+    def test_equal_revision_with_older_local_observation_refuses(self):
+        config = self.config()
+        client = self.client()
+        self.fixture.remote = state(revision=5, title="remote-wins",
+                                    observed="2026-11-29T21:05:00Z")
+        self.fixture.stored_revision = 5
+        local = state(revision=5, title="local-loses", observed=OBSERVED)
+        result = authority.sync_once(config, client=client, local_state_fn=lambda _: local)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "stale_base")
+        self.assertEqual(self.fixture.stored_revision, 5)
+
     def test_pull_renders_caches_and_handles_304(self):
         config = self.config()
         self.fixture.remote = state(revision=3, title="render-me")
