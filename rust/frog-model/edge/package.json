@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.42.0",
-    "wrangler": "4.147.0"
+    "wrangler": "4.169.1"
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
