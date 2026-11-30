@@ -303,10 +303,13 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
         }).await;
         return Ok(match result {
             Ok(Ok(value)) => response(StatusCode::OK, value),
-            Ok(Err(error)) => response(StatusCode::BAD_REQUEST, json!({"error":error})),
+            Ok(Err(error)) => {
+                let code = if frog_model::POLICY_REFUSALS.contains(&error.as_str()) { "refused" } else { "invalid" };
+                response(StatusCode::BAD_REQUEST, json!({"error":error,"code":code,"reason":error}))
+            }
             Err(_) => response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error":"build runner failed"}),
+                json!({"error":"build runner failed","code":"storage","reason":"build runner failed"}),
             ),
         });
     }
@@ -346,8 +349,9 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
     };
     let input = match input {
         Ok(input) => input,
-        Err(error) => return Ok(response(StatusCode::BAD_REQUEST, json!({"error":error}))),
+        Err(error) => return Ok(response(StatusCode::BAD_REQUEST, json!({"error":error,"code":"invalid","reason":error}))),
     };
+    let request = input.clone();  // to classify a failure after execution
     let result = tokio::task::spawn_blocking(move || {
         let mut conn = state.0.lock().map_err(|_| "storage lock failed".to_string())?;
         if state.3.is_none() && method == hyper::Method::POST {
@@ -379,11 +383,21 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
                 value,
             )
         }
-        _ => response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"storage operation failed"}),
-        ),
+        Ok(Err(error)) => failure(frog_model::error_kind(&request, &error), &error),
+        Err(_) => failure(frog_model::ErrorKind::Storage, "storage worker failed"),
     })
+}
+
+/// An execution error as `{error, code, reason}`: invalid → 400, refused → 409,
+/// storage → 503. `error` keeps its earlier meaning for existing clients; `reason` is
+/// the adapter's own message (SQLite detail is already bounded by `describe`).
+fn failure(kind: frog_model::ErrorKind, reason: &str) -> Response<Full<Bytes>> {
+    let (status, error) = match kind {
+        frog_model::ErrorKind::Invalid => (StatusCode::BAD_REQUEST, reason),
+        frog_model::ErrorKind::Refused => (StatusCode::CONFLICT, reason),
+        frog_model::ErrorKind::Storage => (StatusCode::SERVICE_UNAVAILABLE, "storage operation failed"),
+    };
+    response(status, json!({"error": error, "code": kind.code(), "reason": reason}))
 }
 
 #[tokio::main]
@@ -455,6 +469,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_carry_a_code_and_reason_with_a_matching_status() {
+        for (kind, status, error) in [
+            (frog_model::ErrorKind::Invalid, StatusCode::BAD_REQUEST, "why"),
+            (frog_model::ErrorKind::Refused, StatusCode::CONFLICT, "why"),
+            (frog_model::ErrorKind::Storage, StatusCode::SERVICE_UNAVAILABLE, "storage operation failed"),
+        ] {
+            let reply = failure(kind, "why");
+            assert_eq!(reply.status(), status);
+            let body = futures_body(reply);
+            assert_eq!(body, json!({"error": error, "code": kind.code(), "reason": "why"}));
+        }
+    }
+
+    fn futures_body(reply: Response<Full<Bytes>>) -> Value {
+        let bytes = tokio::runtime::Runtime::new().unwrap().block_on(reply.into_body().collect()).unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
 
     fn fixture() -> State {
         let mut conn = Connection::open_in_memory().unwrap();

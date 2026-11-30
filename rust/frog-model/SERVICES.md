@@ -119,3 +119,20 @@ import/outbox and lock acquire/list/renew/release through the same backend.
 `frog_task_finish` carries the exact `lease_id`; `frog_task_takeover` carries the
 lease and reason. Other unavailable legacy operations still fail explicitly;
 this is not complete CLI/TUI/MCP parity.
+
+## Errors
+
+A failed request answers `{error, code, reason}`; `reason` is the model's own message.
+
+| `code` | HTTP | Meaning | Examples |
+|---|---|---|---|
+| `invalid` | 400 | The request is wrong; fix it | `IDs must be 1-120 ASCII identifier characters`, `invalid title`, `limit must be 1-200` |
+| `refused` | 409 | Valid, but the current state or policy forbids it (`frog_model::POLICY_REFUSALS`) | `explicit pause or handoff of current work is required` (another assigned task is neither paused nor handed off), `completion requires current runner evidence and exact live lease`, `dependency would create a cycle` |
+| `storage` | 503 | The store failed; `error` stays `storage operation failed`, `reason` adds the bounded SQLite detail | `atomic operation failed (database is locked)` |
+
+Planner errors are recognised by re-planning the request (deterministic, no storage);
+anything unrecognised is reported as `storage`. A 409 that carries `items` instead of a
+`code` is an operation that did not change state (a precondition did not hold: unknown
+repository or task id, stale revision, taken lease) or an operation id reused for a
+different request. The Python client raises `ModelError` with code `invalid_request`,
+`refused` or `unavailable` and the reason as its message.

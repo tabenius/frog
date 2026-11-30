@@ -377,6 +377,56 @@ FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2",
     ok(false, "mutation", statements)
 }
 
+/// How a failed request is reported, by what the caller can do about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The request itself is wrong (HTTP 400): fix it and retry.
+    Invalid,
+    /// Valid, but the model's current state or policy forbids it (HTTP 409).
+    Refused,
+    /// The store failed (HTTP 503): retrying later may work.
+    Storage,
+}
+
+impl ErrorKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            ErrorKind::Invalid => "invalid",
+            ErrorKind::Refused => "refused",
+            ErrorKind::Storage => "storage",
+        }
+    }
+}
+
+/// Policy refusals raised by the SQL adapters and the server: the request was well
+/// formed, the current state forbids it. Matched exactly.
+pub const POLICY_REFUSALS: &[&str] = &[
+    "explicit pause or handoff of current work is required",
+    "completion requires current runner evidence and exact live lease",
+    "completion verification expired",
+    "dependency would create a cycle",
+    "idea requires explicit model schema v2 upgrade",
+    "unsupported legacy operation: requires lock/revision compatibility; use legacy CLI explicitly",
+    "repository identity is missing or ambiguous",
+    "unknown workspace",
+    "operation ID is reserved by a build",
+];
+
+/// Adapter-level request errors that the planner does not raise itself.
+const ADAPTER_INVALID: &[&str] = &["unsupported parameter", "unsupported number", "finish fence requires completion", "claim required"];
+
+/// Classify an execution error for `request`. Planner validation errors are recognised
+/// by re-planning (deterministic, no storage); anything unrecognised is a storage failure.
+pub fn error_kind(request: &Request, error: &str) -> ErrorKind {
+    if POLICY_REFUSALS.contains(&error) {
+        ErrorKind::Refused
+    } else if ADAPTER_INVALID.contains(&error) || plan(request.clone()).err().as_deref() == Some(error) {
+        ErrorKind::Invalid
+    } else {
+        ErrorKind::Storage
+    }
+}
+
 pub fn plan(request: Request) -> Result<Plan, String> {
     id(&request.workspace_id)?;
     id(&request.actor)?;
