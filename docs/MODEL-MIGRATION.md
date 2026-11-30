@@ -502,4 +502,10 @@ release) as guard statements in the same `db.batch()`, so they are atomic with
 the plan; `host_checks` in the parity contract (from `execute_exclusive_claim`,
 `execute_verified_finish`, `execute`) is reproduced in D1 step by step, and two
 concurrent claims by one actor let exactly one through. Trusted execution context
-and a full importer remain follow-up implementation work.
+is in `edge/context.js` and `edge/server.js`: identity from the host's
+authenticated principal (never the request body), the native request policy and
+strict command validation with serde's messages, reproduced against
+`contracts/trusted-context.v1.json` (generated from the native server's
+`operation_request` / `read_request`) and exercised over HTTP in workerd. The clock
+stays the database's (no command carries time). A full importer remains follow-up
+implementation work.

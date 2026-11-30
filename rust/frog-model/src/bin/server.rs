@@ -32,6 +32,29 @@ fn operation_request(workspace: &str, value: Value, allow_takeover: bool) -> Res
         .map_err(|e| e.to_string())
 }
 
+/// A read route (GET /v1/workspaces/{workspace}/{resource}?query) as a planner request.
+/// The actor is the authenticated principal and the operation is "read": never caller-supplied.
+fn read_request(workspace: &str, resource: &str, query: &std::collections::HashMap<String, String>) -> Result<frog_model::Request, String> {
+    let limit = match query.get("limit").map(|v| v.parse::<u32>()).transpose() {
+        Ok(value) => value.unwrap_or(200),
+        Err(_) => return Err("invalid limit".into()),
+    };
+    let command = match resource {
+        "board" => Some(json!({"kind":"board","repo_id":query.get("repo"),"limit":limit,"after":query.get("after")})),
+        "repositories" => Some(json!({"kind":"repositories","limit":limit})),
+        "events" => Some(json!({"kind":"events","after":query.get("after").map(String::as_str).unwrap_or("0"),"limit":limit})),
+        "tasks" => query.get("task").map(|task| json!({"kind":"describe_task","task_id":task})),
+        "task-details" => query.get("task").map(|task|json!({"kind":"task_details","task_id":task})),
+        "task-takeovers" => query.get("task").map(|task|json!({"kind":"task_takeovers","task_id":task,"limit":limit,"after":query.get("after")})),
+        "provider-outbox" => query.get("source").map(|source|json!({"kind":"provider_outbox","source":source,"limit":limit,"after":query.get("after")})),
+        "verifications" => query.get("task").map(|task|json!({"kind":"verifications","task_id":task})),
+        "locks" => Some(json!({"kind":"locks","limit":limit,"after":query.get("after")})),
+        _ => None,
+    };
+    command.ok_or_else(|| "unsupported resource".to_string()).and_then(|command|
+        serde_json::from_value(json!({"workspace_id":workspace,"actor":"local-client","operation_id":"read","command":command})).map_err(|e| e.to_string()))
+}
+
 fn build_config() -> Result<Value, String> {
     let config_path = std::env::var("FROG_MODEL_BUILD_CONFIG")
         .map_err(|_| "server has no configured build targets")?;
@@ -320,30 +343,16 @@ async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<By
             .map_err(|e| e.to_string())
             .and_then(|v| operation_request(&workspace, v, state.4 && state.3.is_none()))
     } else if method == hyper::Method::GET {
-        let limit = query.get("limit").map(|v| v.parse::<u32>()).transpose();
-        let limit = match limit {
-            Ok(value) => value.unwrap_or(200),
-            Err(_) => {
+        match read_request(&workspace, &resource, &query) {
+            Ok(request) => Ok(request),
+            Err(error) if error == "invalid limit" => {
                 return Ok(response(
                     StatusCode::BAD_REQUEST,
                     json!({"error":"invalid limit"}),
                 ))
             }
-        };
-        let command = match resource.as_str() {
-            "board" => Some(json!({"kind":"board","repo_id":query.get("repo"),"limit":limit,"after":query.get("after")})),
-            "repositories" => Some(json!({"kind":"repositories","limit":limit})),
-            "events" => Some(json!({"kind":"events","after":query.get("after").map(String::as_str).unwrap_or("0"),"limit":limit})),
-            "tasks" => query.get("task").map(|task| json!({"kind":"describe_task","task_id":task})),
-            "task-details" => query.get("task").map(|task|json!({"kind":"task_details","task_id":task})),
-            "task-takeovers" => query.get("task").map(|task|json!({"kind":"task_takeovers","task_id":task,"limit":limit,"after":query.get("after")})),
-            "provider-outbox" => query.get("source").map(|source|json!({"kind":"provider_outbox","source":source,"limit":limit,"after":query.get("after")})),
-            "verifications" => query.get("task").map(|task|json!({"kind":"verifications","task_id":task})),
-            "locks" => Some(json!({"kind":"locks","limit":limit,"after":query.get("after")})),
-            _ => None,
-        };
-        command.ok_or_else(|| "unsupported resource".to_string()).and_then(|command|
-            serde_json::from_value(json!({"workspace_id":workspace,"actor":"local-client","operation_id":"read","command":command})).map_err(|e| e.to_string()))
+            Err(error) => Err(error),
+        }
     } else {
         Err("unsupported method".into())
     };
@@ -469,6 +478,74 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// contracts/trusted-context.v1.json: how the native server turns an HTTP request into a
+    /// planner request (identity from the host, never the body) and what it refuses. The
+    /// edge host (edge/context.js) must reproduce it. Regenerate after review:
+    /// FROG_TRUSTED_CONTEXT_UPDATE=1 cargo test --features sqlite,http --bin frog-model-server trusted_context
+    #[test]
+    fn trusted_context_contract() {
+        let outcome = |r: Result<frog_model::Request, String>| match r {
+            Ok(request) => json!({"request": request}),
+            Err(error) => json!({"error": error}),
+        };
+        let claim = json!({"kind":"claim_task","task_id":"t-1","expected_revision":0});
+        let operations: Vec<(bool, Value)> = vec![
+            (false, json!({"operation_id":"op-1","command":claim})),
+            (false, json!({"operation_id":"op-2","actor":"mallory","workspace_id":"beta","command":claim})),
+            (false, json!({"operation_id":"op-3","command":{"kind":"transition_task","task_id":"t-1","expected_revision":3,"status":"done"}})),
+            (false, json!({"operation_id":"op-4","command":{"kind":"transition_task","task_id":"t-1","expected_revision":1,"status":"review"}})),
+            (false, json!({"operation_id":"op-5","command":{"kind":"record_verification","task_id":"t-1","expected_revision":1,"target":"verify","passed":true}})),
+            (false, json!({"operation_id":"op-6","command":{"kind":"take_over_task","task_id":"t-1","expected_revision":1,"expected_assignee":null,"lease_id":"l","reason":"r"}})),
+            (true, json!({"operation_id":"op-7","command":{"kind":"take_over_task","task_id":"t-1","expected_revision":1,"expected_assignee":null,"lease_id":"l","reason":"r"}})),
+            (false, json!({"operation_id":"op-8","command":{"kind":"claim_task","task_id":"t-1","expected_revision":0,"actor":"mallory"}})),
+            (false, json!({"operation_id":"op-9","command":{"kind":"claim_task","task_id":"t-1"}})),
+            (false, json!({"operation_id":"op-10","command":{"kind":"claim_task","task_id":"t-1","expected_revision":"zero"}})),
+            (false, json!({"operation_id":"op-11","command":{"kind":"grant_admin"}})),
+            (false, json!({"command":claim})),
+            (false, json!({"operation_id":"op-12","command":{"kind":"claim_task","task_id":"t-1","expected_revision":-1}})),
+            (false, json!({"operation_id":"op-13","command":{"kind":"claim_task","task_id":"t-1","expected_revision":1.5}})),
+            (false, json!({"operation_id":"op-14","command":{"kind":"claim_task","task_id":true,"expected_revision":0}})),
+            (false, json!({"operation_id":"op-15","command":{"kind":"create_task","repo_id":"r","task_id":"t","title":"T","priority":300}})),
+            (false, json!({"operation_id":"op-16","command":{"kind":"edit_task_fields","task_id":"t","expected_revision":1,"fields":{"title":"x","colour":"red"}}})),
+            (false, json!({"operation_id":"op-17","command":{"kind":"edit_task_fields","task_id":"t","expected_revision":1,"fields":"all"}})),
+            (false, json!({"operation_id":"op-18","command":{"kind":"board","repo_id":5,"limit":10}})),
+            (false, json!({"operation_id":"op-19","command":{"task_id":"t-1","expected_revision":0}})),
+            (false, json!({"operation_id":"op-20","command":{"kind":"board","limit":10}})),
+            (false, json!({"operation_id":"op-21","command":{"kind":"create_task","repo_id":"r","task_id":"t","title":"T","priority":1,"initial_status":null}})),
+            (false, json!({"operation_id":"op-22","command":{"kind":"acquire_lock","scope":"s","lease_id":"l","ttl_seconds":4294967296u64}})),
+            (false, json!({"operation_id":"op-23","command":{"kind":"record_verification","task_id":"t","expected_revision":1,"target":"x","passed":"yes"}})),
+            (false, json!({"operation_id":"op-24","command":[1,2]})),
+            (false, json!({"operation_id":5,"command":claim})),
+        ];
+        let reads: Vec<(&str, Vec<(&str, &str)>)> = vec![
+            ("board", vec![]), ("board", vec![("repo","git:abc"),("after","t-1"),("limit","10")]), ("board", vec![("limit","ten")]),
+            ("repositories", vec![]), ("events", vec![]), ("events", vec![("after","42"),("limit","5")]),
+            ("tasks", vec![("task","t-1")]), ("tasks", vec![]), ("task-details", vec![("task","t-1")]),
+            ("task-takeovers", vec![("task","t-1")]), ("provider-outbox", vec![("source","github")]),
+            ("verifications", vec![("task","t-1")]), ("locks", vec![("after","git:abc")]), ("secrets", vec![]),
+        ];
+        let contract = json!({
+            "contract": "frog.model-trusted-context.v1",
+            "principal": "local-client",
+            "operations": operations.into_iter().map(|(allow, body)| {
+                let r = outcome(operation_request("alpha", body.clone(), allow));
+                json!({"allow_takeover": allow, "body": body, "native": r})
+            }).collect::<Vec<_>>(),
+            "reads": reads.into_iter().map(|(resource, q)| {
+                let query: std::collections::HashMap<String, String> = q.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+                json!({"resource": resource, "query": query, "native": outcome(read_request("alpha", resource, &query))})
+            }).collect::<Vec<_>>(),
+        });
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contracts/trusted-context.v1.json");
+        let text = serde_json::to_string_pretty(&contract).unwrap() + "\n";
+        if std::env::var("FROG_TRUSTED_CONTEXT_UPDATE").as_deref() == Ok("1") {
+            std::fs::write(path, &text).unwrap();
+        } else {
+            assert!(std::fs::read_to_string(path).map(|stored| stored == text).unwrap_or(false),
+                "native request policy drifted from contracts/trusted-context.v1.json; review and regenerate");
+        }
+    }
 
     #[test]
     fn failures_carry_a_code_and_reason_with_a_matching_status() {

@@ -9,6 +9,7 @@
   // Local D1 only (wrangler dev --persist-to a fresh directory); this id is never real.
   "d1_databases": [
     { "binding": "DB", "database_name": "frog-model-parity", "database_id": "00000000-0000-0000-0000-000000000000" },
-    { "binding": "HOST", "database_name": "frog-model-host-checks", "database_id": "00000000-0000-0000-0000-000000000001" }
+    { "binding": "HOST", "database_name": "frog-model-host-checks", "database_id": "00000000-0000-0000-0000-000000000001" },
+    { "binding": "HTTP", "database_name": "frog-model-http", "database_id": "00000000-0000-0000-0000-000000000002" }
   ]
 }
