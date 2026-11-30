@@ -37,7 +37,19 @@ npm run worker:test   # the same in workerd, plus the D1 replay (local `wrangler
   normalized) and Rust's batch for every golden plan. `npm run worker:test` replays it in a
   fresh local D1 through the generated planner; every step and batch must match.
 
-Not covered yet: the native adapter's checks outside the plan (schema version, the
-exclusive claim against unparked work, the completion fence); a D1 host offering claims or
-finishes must add them. Trusted execution context (actor/workspace from the host) is also
-still open.
+- **`host.js`** `executeChecked(db, request, plan, {mode, fence})` adds the native adapter's
+  checks outside the plan, atomically: foreign keys and schema version (an `idea` needs v2)
+  always; for `mode: "claim"` no other unparked work of the actor; for `mode: "finish"` runner
+  evidence, the exact live lease and a fresh verification, then the lease is released if the
+  finish applied. Each check is a guard statement at the head of the same `db.batch()` that
+  raises an SQL error when it fails (rolling the batch back); a read-only diagnosis returns
+  the native refusal (`{kind, message}`, e.g. `refused` / `explicit pause or handoff of
+  current work is required`). `execute` in `d1.js` stays the unchecked primitive.
+- **Host-check parity.** `host_checks` in `d1-parity.v1.json` (native
+  `execute_exclusive_claim`, `execute_verified_finish`, `execute`) is replayed by
+  `npm run worker:test` on its own fresh D1: every refusal, the successful finish releasing
+  its lease, schema versions 3 and 1. Plus a concurrency probe: one actor claiming two tasks
+  at once gets exactly one.
+
+Not covered yet: trusted execution context (actor and workspace supplied by the host, not
+the request).

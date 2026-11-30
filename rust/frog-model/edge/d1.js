@@ -51,7 +51,7 @@ export function mapPlan(plan) {
   return { schema: BATCH_SCHEMA, plan_schema: plan.schema, result_kind: plan.result_kind, read_only: plan.read_only, statements };
 }
 
-function decodeRow(row) {
+export function decodeRow(row) {
   const out = {};
   for (const [name, value] of Object.entries(row)) {
     out[name] = typeof value === "string" && JSON_LIST_COLUMNS.has(name) ? JSON.parse(value) : value;

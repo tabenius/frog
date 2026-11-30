@@ -7,6 +7,7 @@ import core3 from "../generated/frog-model.core3.wasm";
 import golden from "../../../../contracts/planner-golden.v2.json";
 import parity from "../../../../contracts/d1-parity.v1.json";
 import { execute, mapPlan } from "../d1.js";
+import { executeChecked } from "../host.js";
 import { loadPlanner } from "../planner.js";
 
 const modules = { "frog-model.core.wasm": core, "frog-model.core2.wasm": core2, "frog-model.core3.wasm": core3 };
@@ -45,12 +46,44 @@ async function d1Parity(db) {
   return { steps: parity.scenario.length, mismatches, batches: parity.batches.length, batchMismatches, foreign_keys: fk };
 }
 
+// The host-check scenario on its own fresh D1: claims, the completion fence and schema
+// versions through executeChecked; raw `sql` steps set up the same state as natively.
+async function hostChecks(db) {
+  if (await db.prepare("SELECT 1 FROM sqlite_master WHERE name='frog_model_schema'").first()) return { error: "D1 is not empty" };
+  await db.batch(parity.schema.map((sql) => db.prepare(sql)));
+  await db.batch([...parity.seed.map((s) => db.prepare(s.sql).bind(...s.params)), db.prepare(parity.workspace.sql)]);
+  const mismatches = [];
+  let checked = 0;
+  for (const [i, step] of parity.host_checks.entries()) {
+    if (step.sql) { await db.batch(step.sql.split(";").map((s) => s.trim()).filter(Boolean).map((s) => db.prepare(s))); continue; }
+    const planned = planner.plan(step.request);
+    const got = planned.ok ? await executeChecked(db, step.request, planned.plan, { mode: step.mode, fence: step.fence }) : { error: planned.error };
+    const norm = got.result ? { result: normalize(got.result) } : got;
+    checked++;
+    if (!same(norm, step.native)) mismatches.push({ step: i, mode: step.mode, kind: step.request.command.kind, want: step.native, got: norm });
+  }
+  // Concurrency: one actor claims two tasks at the same time; the in-batch guard must
+  // let exactly one through (the native adapter proves the same with threads).
+  const req = (op, command) => ({ workspace_id: "alpha", actor: "carol", operation_id: op, command });
+  for (const [op, command] of [["c-x", { kind: "create_task", repo_id: "repo", task_id: "x", title: "X", priority: 1, initial_status: "todo" }],
+    ["c-y", { kind: "create_task", repo_id: "repo", task_id: "y", title: "Y", priority: 1, initial_status: "todo" }]]) {
+    await executeChecked(db, req(op, command), planner.plan(req(op, command)).plan);
+  }
+  const claim = (task) => { const r = req(`claim-${task}`, { kind: "claim_task", task_id: task, expected_revision: 0 }); return executeChecked(db, r, planner.plan(r).plan, { mode: "claim" }); };
+  const both = await Promise.all([claim("x"), claim("y")]);
+  const applied = both.filter((r) => r.result?.items?.[0]?.status === "applied").length;
+  const refused = both.filter((r) => r.error?.kind === "refused").length;
+  const assigned = (await db.prepare("SELECT COUNT(*) AS n FROM frog_model_tasks WHERE workspace_id='alpha' AND assignee='carol'").first()).n;
+  return { steps: checked, mismatches, concurrent: { applied, refused, assigned } };
+}
+
 export default {
   async fetch(request, env) {
     planner ??= await loadPlanner(instantiate, (path) => modules[path]);
     const url = new URL(request.url);
     if (url.pathname === "/plan" && request.method === "POST") return Response.json(planner.plan(await request.json()));
     if (url.pathname === "/d1-parity" && request.method === "POST") return Response.json(await d1Parity(env.DB));
+    if (url.pathname === "/host-checks" && request.method === "POST") return Response.json(await hostChecks(env.HOST));
     if (url.pathname === "/golden") {
       const results = golden.cases.map((c) => {
         const got = planner.plan(c.request);
