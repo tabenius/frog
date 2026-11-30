@@ -121,6 +121,18 @@ class ModelClient:
             raise ModelError("not_json", "model service did not answer with an object")
         return data
 
+    @staticmethod
+    def _failure(status: int, payload: dict) -> "ModelError | None":
+        """A classified server error ({error, code, reason}): invalid, refused or storage."""
+        code, reason = payload.get("code"), payload.get("reason") or payload.get("error") or ""
+        if code == "invalid":
+            return ModelError("invalid_request", reason, status=status)
+        if code == "refused":
+            return ModelError("refused", reason, status=status)
+        if code == "storage":
+            return ModelError("unavailable", f"storage operation failed: {reason}" if reason and reason != "storage operation failed" else "storage operation failed", status=status)
+        return None
+
     def _ok(self, status: int, payload: dict) -> dict:
         if payload.get("schema") != RESULT_SCHEMA:
             raise ModelError("wrong_schema", "unexpected model result schema", status=status)
@@ -140,7 +152,7 @@ class ModelClient:
         if status == 404:
             raise ModelError("not_found", "unknown workspace or view for this principal", status=status)
         if status != 200:
-            raise ModelError("unavailable", payload.get("error") or f"model service returned {status}", status=status)
+            raise self._failure(status, payload) or ModelError("unavailable", payload.get("error") or f"model service returned {status}", status=status)
         return self._ok(status, payload)
 
     def write(self, workspace: str, operation_id: str, command: dict) -> dict:
@@ -155,9 +167,12 @@ class ModelClient:
             raise ModelError("forbidden", "this workspace role may not write", status=status)
         if status == 404:
             raise ModelError("not_found", "unknown workspace for this principal", status=status)
+        if status != 200 and (failure := self._failure(status, payload)):
+            raise failure
         if status == 409:
             outcome = (payload.get("items") or [{}])[0].get("status", "conflict")
-            raise ModelError(outcome, "operation did not change state; retry with a fresh operation id", status=status)
+            raise ModelError(outcome, f"operation did not change state ({outcome}): a precondition did not hold, e.g. an unknown "
+                                      "repository or task id (use the id, not a name), a stale revision or a taken lease", status=status)
         if status != 200:
             raise ModelError("unavailable", payload.get("error") or f"model service returned {status}", status=status)
         return self._ok(status, payload)
