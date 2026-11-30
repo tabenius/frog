@@ -470,7 +470,20 @@ Current local verification covers native planner/legacy tests and both WASM
 build targets. A bounded D1 bridge now validates a plan before converting it to
 one `db.batch()` envelope: scalar parameters only, one statement per entry,
 bounded statement/SQL/parameter sizes, and native parity tests for the mapped
-batch. Generated TS bindings, execution inside a Worker, typed WIT errors,
-trusted execution context and a full importer remain follow-up implementation
-work. The D1 bridge does not claim that Workers runs the component model
+batch. The D1 bridge does not claim that Workers runs the component model
 natively.
+
+Generated TS bindings now exist (`rust/frog-model/edge/`): a WASI-free component
+(`wasm32-unknown-unknown` + `wasm-tools component new`, importing only
+`frog:model/{types,tracing}`) transpiled by jco into JS glue and `.d.ts`
+bindings. `contracts/planner-golden.v1.json` (every WIT 0.2.0 command plus
+refusals, recorded from the native planner) is reproduced exactly by the native
+planner (`tests/planner_golden.rs`), by the generated bindings in Node and by the
+same bindings inside workerd (`npm run worker:test`): the glue runs in a Worker,
+with core modules imported as compiled modules, no WASI. Findings: WIT 0.2.0
+lacks `take_over_task` and `task_takeovers` (the adapter refuses them; adding
+them is a WIT contract change); jco 1.42 looks imports up by unversioned names
+while its `.d.ts` declares versioned ones (the adapter passes both). Executing
+plans in D1 from the Worker (a JS counterpart of `d1::map_plan`), typed WIT
+errors, trusted execution context and a full importer remain follow-up
+implementation work.
