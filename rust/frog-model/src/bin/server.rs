@@ -266,6 +266,18 @@ fn response(status: StatusCode, value: Value) -> Response<Full<Bytes>> {
         .body(Full::new(Bytes::from(value.to_string())))
         .unwrap()
 }
+/// Optional, explicit port override for isolated tests and alternate hosts.
+/// The default stays 127.0.0.1:9091; invalid values are refused, never coerced.
+fn listen_port(raw: Option<&str>) -> Result<u16, String> {
+    match raw {
+        None => Ok(9091),
+        Some(value) => value
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port > 0)
+            .ok_or_else(|| "FROG_MODEL_PORT must be 1-65535".into()),
+    }
+}
 async fn handle(req: Request<Incoming>, state: State) -> Result<Response<Full<Bytes>>, Infallible> {
     if req.uri().path() == "/health" {
         return Ok(response(
@@ -457,8 +469,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let allow_takeover = std::env::var("FROG_MODEL_ALLOW_TAKEOVER").as_deref() == Ok("1");
     let state = Arc::new((Mutex::new(conn), prefix, format!("Bearer {token}"), legacy, allow_takeover));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:9091").await?;
-    eprintln!("Frog model HTTP listening on 127.0.0.1:9091");
+    let port = listen_port(std::env::var("FROG_MODEL_PORT").ok().as_deref())?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    eprintln!("Frog model HTTP listening on 127.0.0.1:{port}");
     loop {
         let (stream, _) = listener.accept().await?;
         let state = state.clone();
@@ -545,6 +558,15 @@ mod tests {
         } else {
             assert!(std::fs::read_to_string(path).map(|stored| stored == text).unwrap_or(false),
                 "native request policy drifted from contracts/trusted-context.v1.json; review and regenerate");
+        }
+    }
+
+    #[test]
+    fn port_override_is_explicit_and_never_coerced() {
+        assert_eq!(listen_port(None).unwrap(), 9091);
+        assert_eq!(listen_port(Some("19091")).unwrap(), 19091);
+        for invalid in ["0", "65536", "http", ""] {
+            assert!(listen_port(Some(invalid)).is_err(), "{invalid}");
         }
     }
 

@@ -464,7 +464,7 @@
               "t-1",
               "t-2"
             ],
-            "sql": "UPDATE frog_model_operations SET changed=1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
+            "sql": "WITH RECURSIVE ancestors(task_id) AS (SELECT ?6 UNION SELECT d.depends_on FROM frog_model_dependencies d JOIN ancestors a ON d.workspace_id=?1 AND d.task_id=a.task_id) UPDATE frog_model_operations SET changed=1 WHERE EXISTS(SELECT 1 FROM frog_model_operations WHERE workspace_id=?1 AND operation_id=?2 AND request_key=?3 AND status='pending') AND NOT EXISTS(SELECT 1 FROM frog_model_dependencies WHERE workspace_id=?1 AND task_id=?5 AND depends_on=?6) AND NOT EXISTS(SELECT 1 FROM ancestors WHERE task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6)"
           },
           {
             "params": [
@@ -475,7 +475,7 @@
               "t-1",
               "t-2"
             ],
-            "sql": "INSERT INTO frog_model_dependencies(workspace_id,task_id,depends_on) SELECT ?1,?5,?6 WHERE EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6) ON CONFLICT(workspace_id,task_id,depends_on) DO NOTHING"
+            "sql": "WITH RECURSIVE ancestors(task_id) AS (SELECT ?6 UNION SELECT d.depends_on FROM frog_model_dependencies d JOIN ancestors a ON d.workspace_id=?1 AND d.task_id=a.task_id) INSERT INTO frog_model_dependencies(workspace_id,task_id,depends_on) SELECT ?1,?5,?6 WHERE EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?5) AND EXISTS(SELECT 1 FROM frog_model_tasks WHERE workspace_id=?1 AND task_id=?6) AND NOT EXISTS(SELECT 1 FROM ancestors WHERE task_id=?5) ON CONFLICT(workspace_id,task_id,depends_on) DO NOTHING"
           },
           {
             "params": [

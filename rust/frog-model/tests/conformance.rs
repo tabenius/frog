@@ -583,6 +583,28 @@ fn dependencies_gate_claims_and_are_reported_on_the_board() {
         )["items"][0]["status"],
         "applied"
     );
+    // The reverse edge would close a cycle. It must leave the receipt and graph unchanged.
+    assert_eq!(
+        execute(
+            &mut db,
+            "alpha",
+            "alice",
+            "cycle",
+            Command::AddDependency {
+                task_id: "two".into(),
+                depends_on: "one".into()
+            }
+        )["items"][0]["status"],
+        "conflict"
+    );
+    let edges: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM frog_model_dependencies WHERE workspace_id='alpha'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(edges, 1);
     let board = items(
         &mut db,
         "alpha",

@@ -172,9 +172,15 @@ class ModelClient:
         if status != 200 and (failure := self._failure(status, payload)):
             raise failure
         if status == 409:
-            outcome = (payload.get("items") or [{}])[0].get("status", "conflict")
-            raise ModelError(outcome, f"operation did not change state ({outcome}): a precondition did not hold, e.g. an unknown "
-                                      "repository or task id (use the id, not a name), a stale revision or a taken lease", status=status)
+            items = payload.get("items") or [{}]
+            outcome = items[0].get("status", "conflict") if isinstance(items[0], dict) else "conflict"
+            reason = payload.get("reason") or payload.get("error")
+            if not reason and isinstance(items[0], dict):
+                reason = items[0].get("reason") or items[0].get("error")
+            if not isinstance(reason, str) or not reason.strip():
+                reason = (f"operation did not change state ({outcome}): a precondition did not hold, e.g. an unknown "
+                          "repository or task id (use the id, not a name), a stale revision or a taken lease")
+            raise ModelError(outcome, reason, status=status)
         if status != 200:
             raise ModelError("unavailable", payload.get("error") or f"model service returned {status}", status=status)
         return self._ok(status, payload)
