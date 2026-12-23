@@ -2,23 +2,29 @@ name: MCP and portable model
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   mcp:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       FROG_NOSTOI_PYTHON: ${{ github.workspace }}/nostoi/contrib/python/nostoi.py
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           path: frog
       - name: Checkout canonical public audit reference
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: tabenius/nostoi
           ref: e6174eca25b7f2a251bdef32cf34dd5e9b467fc5
           path: nostoi
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       # Dash is private; its CI checks this public authority at a pinned commit.
@@ -42,9 +48,12 @@ jobs:
           FROG_CONFIG="$RUNNER_TEMP/frog-config.json" uv run --locked --extra mcp python -m unittest discover -s tests
   model:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-wasip2,wasm32-unknown-unknown
       - run: cargo test --manifest-path rust/frog-model/Cargo.toml --features sqlite
