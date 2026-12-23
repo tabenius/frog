@@ -25,7 +25,7 @@
     {
       "name": "dash_read_audit",
       "description": "Read permitted audit events. Hosted Dash uses the account or member instance trail; local Frog uses the selected workspace event log, labelled by source.",
-      "inputSchema": {"type": "object", "properties": {"instanceId": {"type": "string", "format": "uuid"}}, "required": ["instanceId"], "additionalProperties": false}
+      "inputSchema": {"type": "object", "properties": {"instanceId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
     },
     {
       "name": "frog_task_list",
