@@ -1,0 +1,13 @@
+# Keeps the pinned GitHub Actions current: one pull request a month.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A new release waits a week, so a hijacked one can be caught first.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
