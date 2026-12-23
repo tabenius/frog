@@ -9,7 +9,7 @@
     "worker:test": "node test/worker.check.mjs"
   },
   "devDependencies": {
-    "@bytecodealliance/jco": "1.42.0",
+    "@bytecodealliance/jco": "1.44.0",
     "wrangler": "4.169.1"
   },
   "allowScripts": {
