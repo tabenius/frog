@@ -339,9 +339,39 @@ def test_model_source_is_labelled_a_read_only_frog_board():
     from ragbaz_frog.web_board import ModelSource
 
     source = ModelSource(object(), "local")
-    source.projection = lambda client, workspace: {
+    source.projection = lambda client, workspace, limit=200: {
         "schema": "frog.kanban-projection.v0", "source": "frog-model", "read_only": False, "cards": []}
     snapshot = source.snapshot()
     assert snapshot["source"] == "frog" and snapshot["read_only"] is True
     assert snapshot["backend"] == "frog-model"
     assert snapshot["schema"] == "frog.kanban-projection.v0" and snapshot["cards"] == []
+
+
+def test_model_board_pages_by_keyset_and_marks_a_cut_board():
+    """The service pages 200 rows at most; the board follows the cursor and says when it is cut."""
+    from ragbaz_frog import model_client
+
+    rows = [{"id": f"t{n:03}", "title": f"T{n}", "priority": n % 4, "status": "todo", "lane": "idea",
+             "revision": 1, "unmet_dependencies": [], "dependencies": [], "blocks": []} for n in range(450)]
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def board(self, workspace, *, repo=None, limit=100, after=None):
+            assert 1 <= limit <= 200
+            self.calls.append(after)
+            start = 0 if after is None else next(i for i, r in enumerate(rows) if f"{r['priority']}:{r['id']}" == after) + 1
+            return rows[start:start + limit]
+
+        def repositories(self, workspace):
+            return []
+
+    client = Client()
+    whole = model_client.board_projection(client, "w", limit=1000)
+    assert len(whole["cards"]) == 450 and whole["truncated"] is False and whole["limit"] == 1000
+    assert len(client.calls) == 3
+    cut = model_client.board_projection(Client(), "w", limit=300)
+    assert len(cut["cards"]) == 300 and cut["truncated"] is True
+    assert len({card["id"] for card in cut["cards"]}) == 300
+    assert model_client.board_projection(Client(), "w", limit=5000)["limit"] == 1000
