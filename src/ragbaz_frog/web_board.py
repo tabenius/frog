@@ -187,7 +187,11 @@ class ModelSource(SnapshotSource):
         return ()
 
     def snapshot(self) -> dict:
-        return self.projection(self.client, self.workspace)
+        # This HTTP board only ever reads, whatever the backend, so read_only is
+        # true. Consumers such as the Rebekah gateway require source "frog" for
+        # either backend; the model's own label is kept as `backend`.
+        data = self.projection(self.client, self.workspace)
+        return {**data, "source": "frog", "backend": data.get("source"), "read_only": True}
 
 
 def create_server(db_path: str | Path | None = None, *, host: str = "localhost", port: int | None = None,

@@ -256,7 +256,9 @@ class ModelBackedBoard(unittest.TestCase):
             try:
                 connection.request('GET', '/api/v1/kanban')
                 data = json.loads(connection.getresponse().read())
-                self.assertEqual(data['source'], 'frog-model')
+                self.assertEqual(data['source'], 'frog')
+                self.assertEqual(data['backend'], 'frog-model')
+                self.assertIs(data['read_only'], True)
                 self.assertEqual(data['cards'][0]['priority'], 'p0')
                 self.assertEqual(data['cards'][0]['unmet_dependencies'], ['two'])
                 self.assertEqual(data['repositories'][0]['id'], 'frog')
@@ -330,3 +332,16 @@ class _Service:
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_model_source_is_labelled_a_read_only_frog_board():
+    """The gateway requires source "frog" and read_only true from either backend."""
+    from ragbaz_frog.web_board import ModelSource
+
+    source = ModelSource(object(), "local")
+    source.projection = lambda client, workspace: {
+        "schema": "frog.kanban-projection.v0", "source": "frog-model", "read_only": False, "cards": []}
+    snapshot = source.snapshot()
+    assert snapshot["source"] == "frog" and snapshot["read_only"] is True
+    assert snapshot["backend"] == "frog-model"
+    assert snapshot["schema"] == "frog.kanban-projection.v0" and snapshot["cards"] == []
