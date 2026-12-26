@@ -6172,7 +6172,8 @@ def board_snapshot(conn, *, recent_limit: int = 14) -> dict:
     """Pure snapshot for the live board: tasks bucketed by lifecycle
     column, the ready set (all deps done, not started), and the recent
     event tail (incl. task.unblocked transitions)."""
-    cols = {"idea": [], "blocked": [], "in_progress": [], "done": []}
+    from .board_lanes import LANES, board_lane
+    cols = {key: [] for key, _, _ in LANES}
     ready = []
     for r in conn.execute(
         "SELECT slug,title,priority,workflow_status,assigned_agent,repo_path, "
@@ -6194,16 +6195,9 @@ def board_snapshot(conn, *, recent_limit: int = 14) -> dict:
             if not dd or (dd["workflow_status"] or "").lower() not in _WF_DONE:
                 unmet.append(d["depends_on_slug"])
         task["unmet_deps"] = unmet
-        if wf in _WF_DONE:
-            col = "done"
-        elif wf in _WF_INPROG:
-            col = "in_progress"
-        elif wf in _WF_BLOCKED or unmet:
-            col = "blocked"
-        else:
-            col = "idea"
+        col = board_lane(wf, unmet)
         cols[col].append(task)
-        if col == "idea" and not unmet:
+        if col == "ready":
             ready.append(task["slug"])
     recent = dicts(
         conn.execute(

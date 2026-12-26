@@ -534,7 +534,8 @@ def default_local_state(config: dict) -> dict:
 def projection_to_board_snapshot(state: dict) -> dict:
     """Render a projection through the existing Frog board frame model."""
     state = validate_state(state, check_future=False)
-    columns = {lane: [] for lane in LANES}
+    from .board_lanes import LANES as display_lanes, board_lane
+    columns = {key: [] for key, _, _ in display_lanes}
     ready = []
     for card in state["cards"]:
         row = {
@@ -549,8 +550,9 @@ def projection_to_board_snapshot(state: dict) -> dict:
             "status_confidence_at": card.get("status_observed_at"),
             "unmet_deps": list(card.get("unmet_dependencies") or []),
         }
-        columns[card["lane"]].append(row)
-        if card["lane"] == "idea" and card["ready"] and not row["unmet_deps"]:
+        lane = board_lane(card["status"], row["unmet_deps"], card["lane"])
+        columns[lane].append(row)
+        if lane == "ready":
             ready.append(card["id"])
     recent = []
     for event in state["events"]:

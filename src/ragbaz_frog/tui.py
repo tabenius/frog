@@ -1,6 +1,6 @@
 """frog TUI -- zero-dependency curses control room over board_snapshot.
 
-Feature parity with `frog board` (header + ASCII frog, 4 colored
+Feature parity with `frog board` (header + ASCII frog, 7 colored
 columns with counts, priority colors, ready/agent/blocker glyphs,
 recent-event strip, event-driven refresh) PLUS interactive UX the
 board can't have: per-column scrolling, a selected-task inspector
@@ -19,15 +19,9 @@ from ragbaz_frog.runtime_status import runtime_lines
 
 _RUNTIME_BINDING = ("x", "runtime / URLs / signing")
 
-_COLS = [
-    ("idea", "IDEA"),
-    ("blocked", "BLOCKED"),
-    ("in_progress", "IN PROGRESS"),
-    ("done", "DONE"),
-]
-
-# xterm-256 codes shared with `frog board` for a consistent palette.
-_COL_C = {"idea": 39, "blocked": 203, "in_progress": 208, "done": 78}
+from .board_lanes import LANES
+_COLS = [(key, title) for key, title, _ in LANES]
+_COL_C = {key: color for key, _, color in LANES}
 _PRIO_C = {
     "p0": 196,
     "critical": 196,
@@ -590,11 +584,15 @@ def run(conn, *, agent: str) -> int:  # pragma: no cover - curses shell
             elif view == "board":
                 # ---- columns ----
                 ncol = len(_COLS)
-                colw = max(16, w // ncol)
+                visible_cols = max(1, min(ncol, w // 18))
+                first = min(max(0, st.col - visible_cols // 2), ncol - visible_cols)
+                colw = w // visible_cols
                 detail_h = 4
                 body_h = max(1, h - top - detail_h - 2)
                 for ci, (key, label) in enumerate(_COLS):
-                    x = ci * colw
+                    if not first <= ci < first + visible_cols:
+                        continue
+                    x = (ci - first) * colw
                     items = st.grid[ci]
                     put(
                         top,

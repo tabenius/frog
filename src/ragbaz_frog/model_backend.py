@@ -76,11 +76,13 @@ class Backend:
             after = cursor
 
     def board_snapshot(self, conn=None, *, recent_limit=14):
-        columns = {lane: [] for lane in ('idea','blocked','in_progress','done')}
+        from .board_lanes import LANES, board_lane
+        columns = {key: [] for key, _, _ in LANES}
         ready = []
         for row in self.rows():
-            columns[row['lane']].append(self.task_row(row))
-            if row['status'] == 'todo' and not row['unmet_dependencies']:
+            lane = board_lane(row['status'], row['unmet_dependencies'], row['lane'])
+            columns[lane].append(dict(self.task_row(row), lane=lane))
+            if lane == 'ready':
                 ready.append(row['id'])
         events = self.event_rows()
         recent = [dict(e, id=int(e['cursor']), summary=e['kind'], task_slug=e['entity_id'], actor=None)

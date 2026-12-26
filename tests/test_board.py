@@ -27,7 +27,9 @@ class Board(unittest.TestCase):
         self.conn.close()
 
     def test_snapshot_buckets_and_ready(self):
-        mk(self.conn, "a")                       # idea, no deps -> ready
+        mk(self.conn, "a")
+        mk(self.conn, "ready", wf="todo")
+        mk(self.conn, "review", wf="review")
         mk(self.conn, "b")
         mk(self.conn, "c", wf="in_progress")
         mk(self.conn, "d", wf="done")
@@ -38,19 +40,20 @@ class Board(unittest.TestCase):
         self.assertIn("b", [t["slug"] for t in cols["blocked"]])  # unmet dep
         self.assertIn("c", [t["slug"] for t in cols["in_progress"]])
         self.assertIn("d", [t["slug"] for t in cols["done"]])
-        self.assertIn("a", snap["ready"])
+        self.assertEqual(["ready"], snap["ready"])
+        self.assertEqual(["review"], [t["slug"] for t in cols["review"]])
         self.assertNotIn("b", snap["ready"])
 
     def test_unblock_shows_in_recent_and_moves_column(self):
-        mk(self.conn, "base"); mk(self.conn, "dep")
+        mk(self.conn, "base"); mk(self.conn, "dep", wf="todo")
         store.task_add_dependency(self.conn, "dep", "base", "depends_on")
         store.task_claim(self.conn, slug="base", agent="claude")
         store.task_finish(self.conn, slug="base", agent="claude", verify=False)
         snap = store.board_snapshot(self.conn)
         kinds = [e["kind"] for e in snap["recent"]]
         self.assertIn("task.unblocked", kinds)
-        # dep now has all deps done -> ready/idea, not blocked
-        self.assertIn("dep", [t["slug"] for t in snap["columns"]["idea"]])
+        # dep now has all deps done -> ready, not blocked
+        self.assertIn("dep", [t["slug"] for t in snap["columns"]["ready"]])
         self.assertIn("dep", snap["ready"])
 
     def test_frame_renders_columns_plaintext(self):
