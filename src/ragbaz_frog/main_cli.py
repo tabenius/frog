@@ -1482,8 +1482,8 @@ _FROG_ART = [
     "   ╱╲___╱╲",
 ]
 _PRIO_COLOR = {"p0": "196", "p1": "208", "p2": "214", "p3": "245"}
-_COL_ORDER = [("idea", "IDEA", "39"), ("blocked", "BLOCKED", "203"),
-              ("in_progress", "IN PROGRESS", "208"), ("done", "DONE", "78")]
+from .board_lanes import LANES
+_COL_ORDER = [(key, title, str(color)) for key, title, color in LANES]
 
 
 def _c(s: str, code: str, color: bool) -> str:
@@ -2581,7 +2581,11 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == 'board':
                     if not args.once:
                         raise ModelError('unsupported_operation','use frog tui for a live model board, or frog board --once')
-                    return _emit(backend.board_snapshot(), args.json)
+                    snapshot = backend.board_snapshot()
+                    if args.json:
+                        return _emit(snapshot, True)
+                    print(_board_frame(snapshot, color=not args.no_color and sys.stdout.isatty()))
+                    return 0
                 return _emit(backend.dispatch(args),args.json)
         except (ModelError, ValueError, OSError, RuntimeError) as error:
             return _emit({'ok':False,'error':str(error)},args.json)

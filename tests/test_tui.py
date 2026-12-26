@@ -11,7 +11,7 @@ def snap_with(conn):
                           git_status="not_started", assigned_agent=None,
                           delegation_current=None, delegation_other=None,
                           parent_task_slug=None)
-    mk("a"); mk("b"); mk("c", wf="in_progress"); mk("d", wf="done")
+    mk("next", wf="todo"); mk("a"); mk("b"); mk("c", wf="in_progress"); mk("d", wf="done")
     store.task_add_dependency(conn, "b", "a", "depends_on")
     return store.board_snapshot(conn)
 
@@ -26,7 +26,7 @@ class TuiStateTests(unittest.TestCase):
 
     def test_column_and_row_navigation_wraps(self):
         self.assertEqual(self.st.col, 0)
-        self.st.move(-1, 0)               # wrap left -> last column (done)
+        self.st.move(-1, 0)               # wrap left -> last column (cancelled)
         self.assertEqual(self.st.col, len(tui._COLS) - 1)
         self.st.move(1, 0)                # wrap right -> first
         self.assertEqual(self.st.col, 0)
@@ -45,7 +45,7 @@ class TuiStateTests(unittest.TestCase):
         self.assertIsNone(self.st.action("z"))
 
     def test_jump_to_next_selects_ready(self):
-        # 'a' is ready (no deps); jump should land on it
+        # next is ready (no deps); jump should land on it
         self.st.jump_to_next()
         self.assertEqual(self.st.selected()["slug"],
                          self.st.snapshot["ready"][0])
@@ -188,12 +188,12 @@ class TuiRichTests(unittest.TestCase):
         st.sort_key = "started"
         st.load(snap)
         self.assertEqual(
-            [tk["slug"] for tk in st.grid[2]],
+            [tk["slug"] for tk in st.grid[3]],
             ["earlier", "later", "missing"],
         )
         st.sort_key = "completed"
         st.load(snap)
-        self.assertEqual([tk["slug"] for tk in st.grid[3]], ["done-earlier", "done-later"])
+        self.assertEqual([tk["slug"] for tk in st.grid[5]], ["done-earlier", "done-later"])
 
 
 class TuiSegmentColors(unittest.TestCase):

@@ -19,6 +19,28 @@ class ModelBackendTests(unittest.TestCase):
         backend.client.locks.return_value = []
         return backend
 
+    def test_board_splits_coarse_lanes_without_changing_workflow(self):
+        backend = self.backend()
+        backend.client.events.return_value = []
+        cases = [
+            ('idea', 'idea', [], 'idea'),
+            ('todo', 'idea', [], 'ready'),
+            ('todo', 'blocked', ['base'], 'blocked'),
+            ('in_progress', 'in_progress', [], 'in_progress'),
+            ('review', 'in_progress', ['base'], 'review'),
+            ('done', 'done', [], 'done'),
+            ('cancelled', 'done', [], 'cancelled'),
+        ]
+        backend.client.board.return_value = [
+            dict(id=expected, status=status, lane=source, unmet_dependencies=deps, priority=1)
+            for status, source, deps, expected in cases
+        ]
+        snapshot = backend.board_snapshot()
+        self.assertEqual(snapshot['ready'], ['ready'])
+        for status, _, _, expected in cases:
+            task, = snapshot['columns'][expected]
+            self.assertEqual((task['lane'], task['workflow_status']), (expected, status))
+
     def test_settings_default_and_precedence(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), patch.object(Path, 'home', return_value=Path(directory)):
             config = Path(directory) / 'config.json'
