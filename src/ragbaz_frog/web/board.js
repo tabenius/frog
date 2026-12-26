@@ -24,6 +24,9 @@ const slides = document.getElementById('repo-slides');
 const stories = new Map();
 let currentView = 'start', slideIndex = 0;
 let lastStartSignature = '', lastBoardSignature = '';
+laneFilter.addEventListener('change', () => {
+  if (['done', 'cancelled'].includes(laneFilter.value)) closed.checked = true;
+});
 const viewInputs = [search, repository, assignee, laneFilter, priority, sort, theme, closed, ready, navStyle, autoHide, storyMode];
 let selectedTask = null;
 let inspectedCards = '';
@@ -153,8 +156,8 @@ function renderStart() {
     section.append(element('p', 'Repository · read-only live workspace', 'eyebrow'), element('h3', repo.title), element('p', story?.description || 'Loading repository description…', 'repo-description'));
     const tasks = snapshot.cards.filter(card => card.repository === repo.repository);
     const current = tasks.filter(card => card.lane === 'in_progress');
-    const next = tasks.filter(card => card.lane === 'idea').sort((a,b) => a.priority.localeCompare(b.priority));
-    section.append(element('p', `${tasks.length} tasks · ${current.length} at hand · ${next.length} ready / ideas`, 'meta'));
+    const next = tasks.filter(card => card.lane === 'ready').sort((a,b) => a.priority.localeCompare(b.priority));
+    section.append(element('p', `${tasks.length} tasks · ${current.length} at hand · ${next.length} ready`, 'meta'));
     const openBoard = element('button', 'Open repository board →'); openBoard.type = 'button';
     openBoard.addEventListener('click', () => { repository.value = repo.repository; showBoard(); }); section.append(openBoard);
     if (storyMode.value === 'commits') {
@@ -163,7 +166,7 @@ function renderStart() {
       for (const commit of story?.commits || []) section.append(element('p', `${commit.commit} · ${timestamp(commit.committed_at)} · ${commit.title}`, 'commit-entry'));
     } else {
       const items = storyMode.value === 'done' ? tasks.filter(card => card.lane === 'done') : storyMode.value === 'next' ? next : current;
-      section.append(element('h4', storyMode.value === 'done' ? 'Completed in Frog' : storyMode.value === 'next' ? 'Next up · dependency-ready / ideas' : 'Tasks at hand · including review'));
+      section.append(element('h4', storyMode.value === 'done' ? 'Completed in Frog' : storyMode.value === 'next' ? 'Next up · dependency-ready' : 'Tasks at hand'));
       if (!items.length) section.append(element('p', 'No matching tasks recorded. Explore the repository board for blockers and other work.', 'empty'));
       for (const task of items.slice(0, 8)) section.append(taskButton(task.id));
       if (items.length > 8) section.append(element('p', `${items.length - 8} more on the repository board`, 'meta'));
@@ -181,11 +184,11 @@ function render() {
   lastBoardSignature = signature;
   const query = search.value.trim().toLowerCase();
   const focused = document.activeElement?.dataset.task;
-  const cards = snapshot.cards.filter(card => (closed.checked || card.lane !== 'done') && (!repository.value || card.repository === repository.value) && (!assignee.value || (card.assignee || '(unassigned)') === assignee.value) && (!laneFilter.value || card.lane === laneFilter.value) && (!priority.value || card.priority === priority.value) && (!ready.checked || card.ready) && [card.id, card.title, card.repository, card.assignee, ...(card.tags || [])].join(' ').toLowerCase().includes(query));
+  const cards = snapshot.cards.filter(card => (closed.checked || !['done', 'cancelled'].includes(card.lane)) && (!repository.value || card.repository === repository.value) && (!assignee.value || (card.assignee || '(unassigned)') === assignee.value) && (!laneFilter.value || card.lane === laneFilter.value) && (!priority.value || card.priority === priority.value) && (!ready.checked || card.ready) && [card.id, card.title, card.repository, card.assignee, ...(card.tags || [])].join(' ').toLowerCase().includes(query));
   const ranks = { p0: 0, critical: 0, urgent: 0, p1: 1, high: 1, p2: 2, normal: 2, medium: 2, p3: 3, low: 3 };
   cards.sort((a, b) => (sort.value === 'title' ? a.title.localeCompare(b.title) : sort.value === 'updated' ? String(b.updated_at).localeCompare(String(a.updated_at)) : sort.value === 'created' ? String(b.created_at).localeCompare(String(a.created_at)) : (ranks[a.priority] ?? 4) - (ranks[b.priority] ?? 4)) || a.id.localeCompare(b.id));
   document.getElementById('count').textContent = `${cards.length} shown / ${snapshot.cards.length} recorded tasks · priorities: P0 critical, P1 high, P2 normal, P3 low`;
-  const nodes = snapshot.lanes.map(lane => {
+  const nodes = snapshot.lanes.filter(lane => lane.id !== 'cancelled' || closed.checked).map(lane => {
     const section = element('section', undefined, 'lane');
     section.dataset.lane = lane.id;
     const items = cards.filter(card => card.lane === lane.id);
@@ -243,7 +246,20 @@ function clearPrivateProjection() {
   document.getElementById('unlock').hidden = false;
 }
 function acceptSnapshot(data) {
-  snapshot = validate(data); lastError = null;
+  // The v0 feed groups todo with ideas and review with active work.
+  const source = validate(data);
+  const lanes = Array.from(laneFilter.options).slice(1).map(option => ({ id: option.value, title: option.text }));
+  const cards = source.cards.map(card => {
+    let lane = card.lane;
+    if (card.status === 'cancelled') lane = 'cancelled';
+    else if (lane !== 'done') {
+      if (lane === 'blocked' || card.status === 'blocked' || (card.status === 'todo' && card.unmet_dependencies.length)) lane = 'blocked';
+      else if (card.status === 'review') lane = 'review';
+      else if (card.status === 'todo') lane = 'ready';
+    }
+    return { ...card, lane, ready: lane === 'ready' };
+  });
+  snapshot = { ...source, lanes, cards }; lastError = null;
   document.getElementById('unlock').hidden = true;
   const selected = repository.value || savedView.repository || '';
   repository.replaceChildren(new Option('All repositories', ''), ...[...new Set(snapshot.cards.map(c => c.repository).filter(Boolean))].sort().map(name => new Option(name, name)));
@@ -299,7 +315,7 @@ async function refresh() {
     const response = await fetch(url, { cache: 'no-store', signal: controller.signal, headers: credential ? { Authorization: `Bearer ${credential}` } : {} });
     if (response.status === 401) { streamController?.abort(); clearPrivateProjection(); }
     if (!response.ok) throw Error(`HTTP ${response.status}`);
-    const data = validate(await response.json());
+    const data = await response.json();
     if (request !== controller) return;
     acceptSnapshot(data); connectStream();
   } catch (error) {
