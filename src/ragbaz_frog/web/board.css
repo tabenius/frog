@@ -41,7 +41,7 @@ button:disabled { cursor:default; opacity:.5; }
 .fresh { color:var(--done); }
 .stale { color:var(--blocked); }
 .workspace { max-width:1600px; margin:auto; }
-#board { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1rem; align-items:start; }
+#board { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1rem; align-items:start; }
 .lane { border-top:3px solid var(--idea); padding-top:.5rem; }
 .lane[data-lane=blocked] { border-color:var(--blocked); }
 .lane[data-lane=in_progress] { border-color:var(--active); }
@@ -96,6 +96,7 @@ dialog h2 { font-size:1.3rem; }
 .commit-entry { font-family:ui-monospace,monospace; font-size:.85rem; overflow-wrap:anywhere; border-bottom:1px solid var(--line); padding:.6rem 0; }
 .skip { position:absolute; left:-9999px; }
 .skip:focus { left:1rem; top:1rem; background:var(--surface); color:var(--text); padding:1rem; z-index:20; }
+@media(max-width:1350px) { #board { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:1050px) { #board { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:620px) {
   header,.toolbar,main,footer,#freshness { padding:1rem; }

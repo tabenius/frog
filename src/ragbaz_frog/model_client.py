@@ -226,8 +226,21 @@ def board_projection(client: ModelClient, workspace: str, *, repo: str | None = 
             raise ModelError("wrong_schema", f"model returned a non-text {key} list")
         return list(values)
 
+    # The service pages at most 200 rows per call with a "<priority>:<task_id>"
+    # keyset cursor. Read one row past the limit so a cut board says so.
+    limit = max(1, min(int(limit), 1000))
+    rows, after = [], None
+    while len(rows) <= limit:
+        want = min(200, limit + 1 - len(rows))
+        page = client.board(workspace, repo=repo, limit=want, after=after)
+        rows.extend(page)
+        if len(page) < want:
+            break
+        last = page[-1]
+        after = f"{last.get('priority') if isinstance(last.get('priority'), int) else 3}:{last['id']}"
+    truncated = len(rows) > limit
     cards = []
-    for row in client.board(workspace, repo=repo, limit=limit):
+    for row in rows[:limit]:
         if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not isinstance(row.get("title"), str):
             raise ModelError("wrong_schema", "model returned a task without an id or title")
         revision = int(row.get("revision") or 0)
@@ -251,7 +264,7 @@ def board_projection(client: ModelClient, workspace: str, *, repo: str | None = 
     now = dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
     return {
         "schema": "frog.kanban-projection.v0", "source": "frog-model", "read_only": False,
-        "observed_at": now, "revision": max((card["revision"] for card in cards), default=0),
+        "observed_at": now, "limit": limit, "truncated": truncated, "revision": max((card["revision"] for card in cards), default=0),
         "lanes": [{"id": key, "title": title} for key, title in
                   (("idea", "Idea / ready"), ("blocked", "Blocked"),
                    ("in_progress", "In progress / review"), ("done", "Done / closed"))],

@@ -16,6 +16,22 @@ The database must already exist and be migrated. HTTP and snapshot reads use
 SQLite `mode=ro`, `query_only`, and one consistent read transaction, without
 command logging or migrations. Missing databases fail rather than being created.
 
+## Model-backed board
+
+```sh
+frog web serve --model-url http://127.0.0.1:9091 --model-token-file ~/.config/frog/model-token \
+  --model-workspace local [--model-limit 1000] [--model-poll 5]
+```
+
+Serves the same `frog.kanban-projection.v0` from a Frog model service instead of
+a database. The board is read-only whatever the backend: it reports
+`source: "frog"` and `read_only: true`, and keeps the model's own label as
+`backend: "frog-model"`. The service pages at most 200 rows per call, so the
+board follows its `<priority>:<task_id>` cursor up to `--model-limit` cards
+(or `FROG_BOARD_LIMIT`; default 200, at most 1000, the Rebekah gateway's bound).
+A board cut at that limit says so with `truncated: true` and `limit`; consumers
+(the Rebekah gateway and Dash's Frog board) pass that on and show it.
+
 ## Contract / authority
 
 The default **Start** view is a scrolling repository slideshow: one card per

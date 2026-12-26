@@ -176,18 +176,25 @@ class DatabaseSource(SnapshotSource):
 class ModelSource(SnapshotSource):
     """A remote model service. D1 has no change feed, so poll a stated interval."""
 
-    def __init__(self, client, workspace: str, *, poll: float = 5.0):
+    def __init__(self, client, workspace: str, *, poll: float = 5.0, limit: int = 200):
         from ragbaz_frog import model_client
         self.projection = model_client.board_projection
         self.client = client
         self.workspace = workspace
         self.interval = max(1.0, poll)
+        # Cards served per snapshot (1-1000, the Rebekah gateway's bound); a
+        # larger board is cut and says so with truncated: true.
+        self.limit = max(1, min(int(limit), 1000))
 
     def version(self):
         return ()
 
     def snapshot(self) -> dict:
-        return self.projection(self.client, self.workspace)
+        # This HTTP board only ever reads, whatever the backend, so read_only is
+        # true. Consumers such as the Rebekah gateway require source "frog" for
+        # either backend; the model's own label is kept as `backend`.
+        data = self.projection(self.client, self.workspace, limit=self.limit)
+        return {**data, "source": "frog", "backend": data.get("source"), "read_only": True}
 
 
 def create_server(db_path: str | Path | None = None, *, host: str = "localhost", port: int | None = None,

@@ -1906,6 +1906,9 @@ def build_parser() -> argparse.ArgumentParser:
     web_serve.add_argument("--model-token-file", help="Owner-only file with the model bearer token")
     web_serve.add_argument("--model-workspace", help="Workspace identity to serve from the model")
     web_serve.add_argument("--model-poll", type=float, default=5.0, help="Seconds between model refreshes (default 5)")
+    web_serve.add_argument("--model-limit", type=int, default=int(os.environ.get("FROG_BOARD_LIMIT") or 200),
+                           help="Cards served from the model, 1-1000 (or FROG_BOARD_LIMIT; default 200). "
+                                "A larger board is cut and marked truncated")
     board_cmd.add_argument("--once", action="store_true", help="Print one frame and exit")
     board_cmd.add_argument("--interval", type=float, default=5.0,
                            help="Max seconds between forced redraws (safety net)")
@@ -2544,7 +2547,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.model_url,
                     model_client.read_token(args.model_token_file or os.environ.get("FROG_MODEL_TOKEN_FILE") or None),
                 )
-                source = web_board.ModelSource(client, args.model_workspace, poll=args.model_poll)
+                source = web_board.ModelSource(client, args.model_workspace, poll=args.model_poll, limit=args.model_limit)
             except model_client.ModelError as exc:
                 return _emit({"ok": False, "code": exc.code, "error": str(exc)}, args.json)
             return web_board.serve(None, source=source, host=args.host, port=args.port, token_file=args.token_file,
