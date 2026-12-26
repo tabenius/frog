@@ -496,7 +496,7 @@ class AuthorityContract(unittest.TestCase):
         self.fixture.remote = state(revision=3, title="render-me")
         result = authority.pull(config, client=self.client())
         self.assertTrue(result["found"])
-        self.assertEqual(result["board"]["columns"]["idea"][0]["slug"], "frog-1")
+        self.assertEqual(result["board"]["columns"]["ready"][0]["slug"], "frog-1")
         self.assertEqual(result["board"]["ready"], ["frog-1"])
         cache_path = Path(config["state_file"])
         self.assertTrue(cache_path.exists())
